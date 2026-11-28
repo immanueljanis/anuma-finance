@@ -228,7 +228,7 @@ export function PoolApp() {
               <table className="w-full min-w-[40rem] text-left text-small">
                 <thead>
                   <tr className="border-b border-line text-caption text-muted">
-                    <th scope="col" className="px-5 pb-2.5 font-medium">Pseudonym</th>
+                    <th scope="col" className="px-5 pb-2.5 font-medium">Private wallet</th>
                     <th scope="col" className="px-3 pb-2.5 text-right font-medium">Limit</th>
                     <th scope="col" className="px-3 pb-2.5 text-right font-medium">Open debt</th>
                     <th scope="col" className="px-3 pb-2.5 font-medium">Due</th>
