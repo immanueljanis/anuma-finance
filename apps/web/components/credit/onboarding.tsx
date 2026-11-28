@@ -42,7 +42,7 @@ const STAGES = [
   { title: "Sign in privately", detail: "Your wallet signs a message. Nothing is sent or paid." },
   { title: "Verify your ID", detail: "Checked once. Only a scrambled code goes on chain." },
   { title: "Private check", detail: "Your browser proves you are verified, without saying who you are." },
-  { title: "Open your credit line", detail: "On a new private wallet. Anuma pays the network fee." },
+  { title: "Create your Anuma ID", detail: "On a new private wallet. Anuma pays the network fee." },
 ];
 
 const stageOf = (progress: Progress) =>
@@ -97,10 +97,10 @@ export function Onboarding({ state }: { state: CreditState }) {
   return (
     <section aria-labelledby="setup-title" className="rounded-panel bg-bg p-6 shadow-[var(--shadow-raise)] ring-1 ring-line sm:p-8">
       <h2 id="setup-title" className="text-xl font-semibold tracking-tight text-ink">
-        Get your private credit line
+        Set up in about a minute
       </h2>
       <p className="mt-1 max-w-[60ch] text-small text-muted">
-        About a minute. Your ID is checked once. After that, nobody can tell which verified person you are, not even us.
+        Your government ID is checked once. After that, nobody can tell which verified person holds your Anuma ID, not even us.
       </p>
 
       <ol className="mt-7">
@@ -126,8 +126,10 @@ export function Onboarding({ state }: { state: CreditState }) {
         <Step
           n={2}
           state={walletAddress ? "current" : "locked"}
-          title={knownMember ? "Open your credit line" : "Verify once and get your line"}
-          summary={knownMember ? "Your ID is already verified. One click opens your line." : "Starts at 25 mUSDC. Grows each time you pay back on time."}
+          title={knownMember ? "Create your Anuma ID" : "Verify once and get your Anuma ID"}
+          summary={
+            knownMember ? "Your government ID is already verified. One click creates your Anuma ID." : "Tier 1 starts at 25 mUSDC. Each on-time repayment moves you up a tier."
+          }
         >
           <form
             className="flex flex-col gap-5"
@@ -158,7 +160,7 @@ export function Onboarding({ state }: { state: CreditState }) {
             )}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" size="lg" icon={<ArrowRight aria-hidden className="size-4" />} disabled={!knownMember && !idValid} busy={setup.busy} busyLabel={busyLabel}>
-                Get my credit line
+                Get my Anuma ID
               </Button>
               {progress?.provingMs !== undefined && (
                 <span className="text-small text-muted tabular" role="status">

@@ -29,22 +29,25 @@ export function SafetyChecks({ state, status }: { state: CreditState; status: Li
   return (
     <Panel title="Safety checks" description="Try the two rules that keep lending safe without knowing who you are.">
       <div className="divide-y divide-line">
-        <Rule title="One person, one credit line">
-          <p className="text-small text-ink-2">Try to open a second line from a brand-new wallet.</p>
+        <Rule title="One person, one Anuma ID">
+          <p className="text-small text-ink-2">
+            Try to get a second ID from a brand-new wallet. The program refuses it on chain. A second main wallet with the same ID number is refused
+            earlier, at verification.
+          </p>
           <div>
             <Button
               variant="secondary"
               size="lg"
               icon={<UserRoundX aria-hidden className="size-4" />}
               busy={attempt.busy}
-              busyLabel={progress?.phase === "proving" ? "Running the private check" : "Asking for a second line"}
+              busyLabel={progress?.phase === "proving" ? "Running the private check" : "Asking for a second ID"}
               onClick={() => void attempt.run()}
             >
-              Try a second line from a new wallet
+              Try a second Anuma ID from a new wallet
             </Button>
           </div>
           {secondLine && (
-            <Notice tone={secondLine.refused ? "primary" : "danger"} title={secondLine.refused ? "Second line refused" : "Unexpected result"}>
+            <Notice tone={secondLine.refused ? "primary" : "danger"} title={secondLine.refused ? "Second ID refused" : "Unexpected result"}>
               <p>{secondLine.message}</p>
               <p className="mt-1 inline-flex flex-wrap items-center gap-1">
                 New wallet tried: <Address value={secondLine.pseudonym} head={4} tail={4} />
@@ -56,10 +59,10 @@ export function SafetyChecks({ state, status }: { state: CreditState; status: Li
 
         <Rule title="A default follows the person">
           {status.key === "defaulted" ? (
-            <p className="text-small text-ink-2">This line is in default. Try a second line above: it is refused, so a new wallet is no escape.</p>
+            <p className="text-small text-ink-2">This ID is in default. Try a second ID above: it is refused, so a new wallet is no escape.</p>
           ) : status.key === "past-grace" ? (
             <>
-              <p className="text-small text-ink-2">This loan is past its grace period. Anyone can now mark the line as defaulted, for good.</p>
+              <p className="text-small text-ink-2">This loan is past its grace period. Anyone can now mark the ID as defaulted, for good.</p>
               <div>
                 <Button variant="danger" size="lg" icon={<Gavel aria-hidden className="size-4" />} busy={markDefault.busy} busyLabel="Marking default" onClick={() => void markDefault.run()}>
                   Mark as defaulted
@@ -69,8 +72,8 @@ export function SafetyChecks({ state, status }: { state: CreditState; status: Li
             </>
           ) : (
             <p className="text-small text-ink-2">
-              If a loan stays unpaid after the due time and grace period, anyone can mark the line as defaulted. The mark stays with you on every wallet.
-              To see it, pay a store and do not pay back.
+              If a loan stays unpaid after the due time and grace period, anyone can mark the ID as defaulted. The mark stays with you on every wallet.
+              To see it, use your credit and do not pay back.
             </p>
           )}
         </Rule>

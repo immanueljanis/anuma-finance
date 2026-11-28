@@ -57,7 +57,7 @@ export function PrivacyBoundary({
         <Group
           icon={<Lock aria-hidden className="size-4 text-muted" />}
           title="Only you"
-          caption={`Never on chain. You are hidden among ${crowd}.`}
+          caption={`Nothing links these to your Anuma ID. You are hidden among ${crowd}.`}
           rows={[
             ["Your name and ID", quiet("Issuer only")],
             ["Your main wallet", walletAddress ? <span className="font-mono">{shortKey(walletAddress, 4, 4)}</span> : quiet("Not connected")],
@@ -82,7 +82,7 @@ export function PrivacyBoundary({
                   Yours is <span className="font-mono text-ink">{shortKey(nullifierHex, 6, 4)}</span>.
                 </>
               )}{" "}
-              Your line is stored under it, so a second wallet gets the same number and is refused.
+              Your Anuma ID is stored under it, so a second wallet gets the same number and is refused.
             </p>
             <p>A relayer pays the network fees, so your private wallet never needs SOL from your main wallet.</p>
           </div>

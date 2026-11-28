@@ -117,6 +117,16 @@ export function explainError(error: unknown): string {
   return error instanceof Error ? error.message : text;
 }
 
+/**
+ * True when the program refused a proof because its root is not in the on-chain root history. Right
+ * after a registration the RPC may not show the new member to the root sync yet, so the browser's
+ * root can be ahead of the chain's for a few seconds; syncing again and proving again fixes it.
+ */
+export function isStaleRoot(error: unknown): boolean {
+  const text = error instanceof ApiError ? `${error.message} ${error.logs.join(" ")}` : String(error);
+  return /UnknownRoot/.test(text);
+}
+
 /** True when a relay failure means the Credit PDA for this nullifier already exists. */
 export function isExistingLine(error: unknown): boolean {
   const text = error instanceof ApiError ? `${error.message} ${error.logs.join(" ")}` : String(error);

@@ -21,3 +21,17 @@ export function limitLadder(start: bigint, max: bigint): bigint[] {
 }
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/** Tier of an Anuma ID: the step its limit has reached on the ladder, from 1 (start limit) to the ladder length (maximum). */
+export function tierOf(limit: bigint, ladder: bigint[]): number {
+  return Math.max(1, ladder.findLastIndex((step) => step <= limit) + 1);
+}
+
+/** How a public record names each status: a lender or partner reads standing, not a button state. */
+export const STANDING: Record<LineStatus["key"], string> = {
+  ready: "Good standing",
+  open: "Loan open",
+  overdue: "Overdue",
+  "past-grace": "Past grace",
+  defaulted: "Defaulted",
+};

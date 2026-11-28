@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowUpRight, ClipboardPaste, ReceiptText, RotateCcw, Store, X } from "lucide-react";
+import { PublicKey } from "@solana/web3.js";
+import { ArrowUpRight, Banknote, ClipboardPaste, ReceiptText, RotateCcw, ShoppingBag, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { TransferRequest } from "@/lib/solana-pay";
-import { formatSeconds, formatUsdc, shortKey } from "@/lib/format";
-import { Button, Notice, Panel, inputClass } from "../ui";
+import { parseUnits, type TransferRequest } from "@/lib/solana-pay";
+import { USDC_DECIMALS, formatSeconds, formatUsdc, shortKey } from "@/lib/format";
+import { Button, Field, Notice, Panel, inputClass } from "../ui";
 import type { LineStatus } from "./line-status";
 import { useAction } from "./use-action";
 import type { CreditState } from "./use-credit";
@@ -140,9 +141,139 @@ function PayInvoice({ state }: { state: CreditState }) {
   );
 }
 
+/**
+ * Cash with no collateral: the amount (up to the limit) goes to the private wallet, or to any Solana
+ * address the user types. The same loan rules apply as for a store payment.
+ */
+function GetCash({ state }: { state: CreditState }) {
+  const { credit, actions } = state;
+  const limit = credit?.limit ?? 0n;
+  const [amountText, setAmountText] = useState(() => formatUsdc(limit));
+  const [recipientText, setRecipientText] = useState("");
+  const cash = useAction(actions.getCash);
+
+  const amount = useMemo((): { value?: bigint; error?: string } => {
+    try {
+      const value = parseUnits(amountText, USDC_DECIMALS);
+      if (value <= 0n) return { error: "Enter an amount above zero" };
+      if (value > limit) return { error: `Your limit is ${formatUsdc(limit)} mUSDC` };
+      return { value };
+    } catch {
+      return { error: "Enter an amount like 12.50" };
+    }
+  }, [amountText, limit]);
+
+  const recipient = useMemo((): { value: PublicKey | null; error?: string } => {
+    if (!recipientText.trim()) return { value: null };
+    try {
+      return { value: new PublicKey(recipientText.trim()) };
+    } catch {
+      return { value: null, error: "This is not a Solana address" };
+    }
+  }, [recipientText]);
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (amount.value && !recipient.error) void cash.run(amount.value, recipient.value);
+      }}
+    >
+      <div className="grid gap-5 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+        <Field id="cash-amount" label="Amount (mUSDC)" error={amount.error}>
+          <div className="relative">
+            <input
+              id="cash-amount"
+              inputMode="decimal"
+              autoComplete="off"
+              value={amountText}
+              disabled={cash.busy}
+              onChange={(e) => setAmountText(e.target.value)}
+              aria-invalid={Boolean(amount.error)}
+              aria-describedby={amount.error ? "cash-amount-error" : undefined}
+              className={`${inputClass} pr-14 tabular`}
+            />
+            <button
+              type="button"
+              onClick={() => setAmountText(formatUsdc(limit))}
+              className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full px-2 py-1 text-caption font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
+            >
+              Max
+            </button>
+          </div>
+        </Field>
+        <Field
+          id="cash-recipient"
+          label="Send to"
+          hint="Leave empty to keep it in your private wallet. Sending to your main wallet would link it to this ID."
+          error={recipient.error}
+        >
+          <input
+            id="cash-recipient"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Your private wallet"
+            value={recipientText}
+            disabled={cash.busy}
+            onChange={(e) => setRecipientText(e.target.value)}
+            aria-invalid={Boolean(recipient.error)}
+            aria-describedby={recipient.error ? "cash-recipient-error" : "cash-recipient-hint"}
+            className={`${inputClass} font-mono text-caption placeholder:font-sans placeholder:text-small`}
+          />
+        </Field>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" size="lg" icon={<Banknote aria-hidden className="size-4" />} disabled={!amount.value || Boolean(recipient.error)} busy={cash.busy} busyLabel="Sending cash">
+          {amount.value ? `Get ${formatUsdc(amount.value)} mUSDC` : "Get cash"}
+        </Button>
+        <span className="text-caption text-muted">No collateral. Pay back within the term to move up a tier.</span>
+      </div>
+      {cash.error && <Notice tone="danger">{cash.error}</Notice>}
+    </form>
+  );
+}
+
+const USES = [
+  { key: "store", label: "Pay later", icon: ShoppingBag },
+  { key: "cash", label: "Get cash", icon: Banknote },
+] as const;
+
+/** One credit, two uses: a store payment from a Solana Pay link, or cash to a wallet of choice. */
+function UseCredit({ state }: { state: CreditState }) {
+  const [use, setUse] = useState<(typeof USES)[number]["key"]>("store");
+  return (
+    <Panel title="Use your credit" description="Both draw on the same Anuma ID and the same limit. One open loan at a time.">
+      <div className="flex flex-col gap-6">
+        <div role="group" aria-label="How to use your credit" className="flex w-fit rounded-full bg-surface-2 p-1 ring-1 ring-line">
+          {USES.map((item) => {
+            const Icon = item.icon;
+            const active = use === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setUse(item.key)}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-1.5 text-small font-medium transition-colors duration-150 ${
+                  active ? "bg-bg text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"
+                }`}
+              >
+                <Icon aria-hidden className="size-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        {use === "store" ? <PayInvoice state={state} /> : <GetCash state={state} />}
+      </div>
+    </Panel>
+  );
+}
+
 /** Repays the whole loan in one action; the hook tops up demo funds when the private wallet is short. */
 function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
-  const { credit, group, now, actions } = state;
+  const { credit, group, now, privateBalance, actions } = state;
   const repay = useAction(actions.repay);
   if (!credit || !group) return null;
   const graceEnd = Number(credit.dueTs) + Number(group.graceSecs);
@@ -151,12 +282,12 @@ function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
     <div className="flex flex-col gap-5">
       {status.key === "overdue" && (
         <Notice tone="warn" title="Payment is late">
-          Pay within {formatSeconds(graceEnd - now)} to keep your line. A late payment clears the loan but does not raise your limit.
+          Pay within {formatSeconds(graceEnd - now)} to keep your ID in good standing. A late payment clears the loan but does not move you up a tier.
         </Notice>
       )}
       {status.key === "past-grace" && (
         <Notice tone="danger" title="Grace period over">
-          This line can now be marked as defaulted. A default stays with you, on every wallet you use.
+          This ID can now be marked as defaulted. A default stays with you, on every wallet you use.
         </Notice>
       )}
 
@@ -164,7 +295,10 @@ function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
         <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} busy={repay.busy} busyLabel="Paying back" onClick={() => void repay.run()}>
           Repay {formatUsdc(credit.debt)} mUSDC
         </Button>
-        <span className="text-caption text-muted">Demo: test mUSDC is added to your private wallet for you.</span>
+        <span className="text-caption text-muted tabular">
+          Private wallet holds {privateBalance === null ? "…" : formatUsdc(privateBalance)} mUSDC.{" "}
+          {privateBalance !== null && privateBalance < credit.debt && "Demo: test mUSDC is added for you."}
+        </span>
       </div>
       <p className="text-small text-ink-2">You pay from your private wallet, never your main wallet, so the two stay unlinked.</p>
       {repay.error && <Notice tone="danger">{repay.error}</Notice>}
@@ -172,21 +306,19 @@ function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
   );
 }
 
-/** The next action for this line: pay a store, repay the open loan, or nothing after a default. */
+/** The next action for this ID: use the credit, repay the open loan, or nothing after a default. */
 export function LineActions({ state, status }: { state: CreditState; status: LineStatus }) {
   if (status.key === "defaulted") {
     return (
-      <Panel title="Line closed by default">
+      <Panel title="Credit closed by default">
         <p className="text-small text-ink-2">
-          This loan was not paid back in time, so the line is closed. The default stays with you: a new wallet cannot open a new line.
+          This loan was not paid back in time, so this Anuma ID can no longer borrow. The default stays with you: a new wallet cannot get a new ID.
         </p>
       </Panel>
     );
   }
   return status.key === "ready" ? (
-    <Panel title="Pay later" description="Buy now at any Solana Pay store. Pay back within the term.">
-      <PayInvoice state={state} />
-    </Panel>
+    <UseCredit state={state} />
   ) : (
     <Panel title="Repay your loan" description={state.credit ? `Due at ${new Date((Number(state.credit.dueTs) - state.clockOffset) * 1000).toLocaleTimeString("en-GB")}` : undefined}>
       <Repay state={state} status={status} />

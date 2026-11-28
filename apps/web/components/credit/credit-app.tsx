@@ -5,7 +5,7 @@ import { Notice, Skeleton } from "../ui";
 import { ActivityList } from "./activity-list";
 import { CreditCard, LineSummary } from "./credit-card";
 import { LineActions } from "./line-actions";
-import { lineStatus } from "./line-status";
+import { limitLadder, lineStatus, tierOf } from "./line-status";
 import { Onboarding } from "./onboarding";
 import { PrivacyBoundary } from "./privacy-boundary";
 import { SafetyChecks } from "./safety-checks";
@@ -14,25 +14,26 @@ import { useCredit } from "./use-credit";
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const whole = (units: string) => formatUsdc(units).replace(/\.00$/, "");
 
-/** The borrower surface: onboarding until a line exists, then the card, its state, actions and proofs. */
+/** The borrower surface: onboarding until an Anuma ID exists, then the ID card, its state, uses and proofs. */
 export function CreditApp() {
   const state = useCredit();
-  const { group, groupError, identity, registered, credit, pseudonym, walletAddress, now, activity } = state;
+  const { group, groupError, identity, registered, credit, pseudonym, idAddress, walletAddress, now, activity } = state;
   const loadingLine = Boolean(identity && registered && credit === undefined);
   const status = credit && group ? lineStatus(credit, BigInt(group.graceSecs), now) : null;
+  const tier = credit && group ? tierOf(credit.limit, limitLadder(BigInt(group.startLimit), BigInt(group.maxUnsecuredLimit))) : 1;
 
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">{credit ? "Your credit" : "Private credit"}</h1>
-          <p className="mt-2 max-w-xl text-body text-ink-2">Shop now, pay later. Verified once, never named.</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">{credit ? "Your Anuma ID" : "Get your Anuma ID"}</h1>
+          <p className="mt-2 max-w-xl text-body text-ink-2">One anonymous credit identity. Pay later or get cash, with no collateral.</p>
         </div>
         {group && (
           <ul aria-label="Credit terms" className="flex flex-wrap gap-2 text-caption text-ink-2">
             {[
-              `Starts at ${whole(group.startLimit)} mUSDC`,
-              `+50% per on-time repayment`,
+              `No collateral`,
+              `Tier 1 starts at ${whole(group.startLimit)} mUSDC`,
               `Up to ${whole(group.maxUnsecuredLimit)} mUSDC`,
               `${formatSeconds(Number(group.loanTermSecs))} demo term`,
             ].map((term) => (
@@ -50,12 +51,13 @@ export function CreditApp() {
         </Notice>
       )}
 
-      {credit && group && status && (
-        <section aria-label="Your line" className="grid items-center gap-10 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:gap-14">
-          <CreditCard credit={credit} status={status} />
+      {credit && group && status && idAddress && (
+        <section aria-label="Your Anuma ID" className="grid items-center gap-10 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:gap-14">
+          <CreditCard credit={credit} status={status} idAddress={idAddress} tier={tier} />
           <LineSummary
             credit={credit}
             status={status}
+            idAddress={idAddress}
             startLimit={BigInt(group.startLimit)}
             maxLimit={BigInt(group.maxUnsecuredLimit)}
             graceSecs={BigInt(group.graceSecs)}
@@ -72,7 +74,7 @@ export function CreditApp() {
                 <LineActions state={state} status={status} />
               ) : (
                 <Notice tone="warn" title="Private wallet not found">
-                  This line was opened from a private wallet this browser cannot find. Connect the wallet you used to open it.
+                  This Anuma ID was opened from a private wallet this browser cannot find. Connect the wallet you used to create it.
                 </Notice>
               )}
               <SafetyChecks state={state} status={status} />

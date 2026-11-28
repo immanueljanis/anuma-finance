@@ -1,20 +1,20 @@
 "use client";
 
 import { Identity } from "@semaphore-protocol/identity";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ComputeBudgetProgram, PublicKey, Transaction, type Keypair } from "@solana/web3.js";
 import { useEffect, useMemo, useState } from "react";
-import { fetchGroup, isExistingLine, postJson, relay, type GroupInfo } from "@/lib/anuma/browser";
+import { fetchGroup, isExistingLine, isStaleRoot, postJson, relay, type GroupInfo } from "@/lib/anuma/browser";
 import { borrowIx, creditPda, decodeCredit, markDefaultIx, openCreditIx, repayIx, type CreditAccount } from "@/lib/anuma/program";
 import { useChainOffset, useNow } from "@/lib/clock";
 import { readLocal, useLocalValue, writeLocal } from "@/lib/local-store";
 import { parseTransferRequest, type TransferRequest } from "@/lib/solana-pay";
-import { USDC_DECIMALS, formatUsdc } from "@/lib/format";
+import { USDC_DECIMALS, formatUsdc, shortKey } from "@/lib/format";
 import { be32 } from "@/lib/zk/encoding";
 import { IDENTITY_MESSAGE, identityFromSignature, nullifierOf, pseudonymOf } from "@/lib/zk/identity";
 
-export type Activity = { kind: "register" | "open" | "pay" | "repay" | "faucet" | "default"; label: string; signature: string; at: number };
+export type Activity = { kind: "register" | "open" | "pay" | "cash" | "repay" | "faucet" | "default"; label: string; signature: string; at: number };
 
 /** Result of the "second line from a new wallet" check, shown as the Sybil-resistance moment. */
 export type SecondLineResult = { pseudonym: string; refused: boolean; message: string };
@@ -106,6 +106,25 @@ export function useCredit() {
     () => (currentIdentity && pseudonymIndex >= 0 ? pseudonymOf(currentIdentity, pseudonymIndex) : null),
     [currentIdentity, pseudonymIndex],
   );
+  const idAddress = credit ? creditPda(credit.nullifier).toBase58() : null;
+
+  const balanceKey = group && credit ? `${group.usdcMint}:${credit.pseudonym.toBase58()}` : null;
+  const [balanceVersion, setBalanceVersion] = useState(0);
+  const [balanceState, setBalanceState] = useState<{ key: string; value: bigint } | null>(null);
+  useEffect(() => {
+    if (!balanceKey) return;
+    const [mint, owner] = balanceKey.split(":");
+    const ata = getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(owner), true);
+    let live = true;
+    connection.getTokenAccountBalance(ata, "confirmed").then(
+      (result) => live && setBalanceState({ key: balanceKey, value: BigInt(result.value.amount) }),
+      () => live && setBalanceState({ key: balanceKey, value: 0n }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [connection, balanceKey, balanceVersion]);
+  const privateBalance = balanceState?.key === balanceKey ? balanceState.value : null;
 
   const hasDebt = Boolean(credit && credit.debt > 0n);
   const clockOffset = useChainOffset(connection, hasDebt);
@@ -125,6 +144,7 @@ export function useCredit() {
 
   const reloadLine = () => {
     setCreditVersion((v) => v + 1);
+    setBalanceVersion((v) => v + 1);
   };
 
   const refresh = () => {
@@ -154,8 +174,24 @@ export function useCredit() {
     record({ kind: "register", label: "ID verified, once", signature }, identity.commitment.toString());
   };
 
-  /** Proves membership for pseudonym `index` of `identity` and sends open_credit through the relayer. */
+  /**
+   * Proves membership for pseudonym `index` of `identity` and sends open_credit through the relayer.
+   * A stale root (the chain has not posted the newest member list yet) is retried after a short wait,
+   * up to four attempts; any other failure is thrown at once.
+   */
   const proveAndOpen = async (identity: Identity, index: number) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await proveAndOpenOnce(identity, index);
+      } catch (error) {
+        if (attempt >= 4 || !isStaleRoot(error)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
+    }
+  };
+
+  /** One attempt of `proveAndOpen`: sync the root, rebuild the group, prove, and relay. */
+  const proveAndOpenOnce = async (identity: Identity, index: number) => {
     setProgress({ phase: "syncing" });
     await postJson("/api/root/sync");
     const fresh = await fetchGroup();
@@ -193,7 +229,7 @@ export function useCredit() {
       if (!existing) {
         const opened = await proveAndOpen(identity, 0);
         record(
-          { kind: "open", label: `Credit line opened (private check took ${(opened.provingMs / 1000).toFixed(1)} s)`, signature: opened.signature },
+          { kind: "open", label: `Anuma ID created (private check took ${(opened.provingMs / 1000).toFixed(1)} s)`, signature: opened.signature },
           owner,
         );
       }
@@ -223,7 +259,7 @@ export function useCredit() {
         key: nullifierHex,
         pseudonym: target,
         refused: true,
-        message: "The private check passed, but it showed the same person who already holds a line. A new wallet does not make a new person.",
+        message: "You already have an Anuma ID. The private check passed, but it showed the same person. A new wallet does not make a new person.",
       });
     } finally {
       setProgress(null);
@@ -252,6 +288,27 @@ export function useCredit() {
     );
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
     record({ kind: "pay", label: `Paid ${request.label ?? "a store"}${request.message ? `: ${request.message}` : ""}`, signature });
+    reloadLine();
+  };
+
+  /**
+   * Borrows cash with no collateral: the same `borrow` as a store payment, paid to `recipient`'s
+   * mUSDC account, or to the private wallet when no recipient is given. When that account does not
+   * exist yet, the relayer pays its rent in the same transaction.
+   */
+  const getCash = async (amount: bigint, recipient: PublicKey | null) => {
+    if (!group || !credit || !pseudonym) throw new Error("Get your Anuma ID first");
+    const owner = recipient ?? pseudonym.publicKey;
+    const mint = new PublicKey(group.usdcMint);
+    const target = getAssociatedTokenAddressSync(mint, owner, true);
+    const tx = new Transaction();
+    if (!(await connection.getAccountInfo(target, "confirmed"))) {
+      tx.add(createAssociatedTokenAccountIdempotentInstruction(new PublicKey(group.relayer), target, owner, mint));
+    }
+    tx.add(borrowIx({ pseudonym: pseudonym.publicKey, credit: creditPda(credit.nullifier), merchantToken: target, amount }));
+    const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
+    const where = recipient ? shortKey(owner.toBase58(), 4, 4) : "your private wallet";
+    record({ kind: "cash", label: `Got ${formatUsdc(amount)} mUSDC cash to ${where}`, signature });
     reloadLine();
   };
 
@@ -294,12 +351,14 @@ export function useCredit() {
     memberIndex,
     credit,
     pseudonym,
+    idAddress,
+    privateBalance,
     activity,
     progress,
     secondLine,
     now,
     clockOffset,
-    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, repay, markDefault },
+    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, getCash, repay, markDefault },
   };
 }
 
