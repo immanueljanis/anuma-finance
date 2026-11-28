@@ -14,10 +14,10 @@ const NAV = [
 ];
 
 const STATS = [
-  { value: "107,675", label: "Compute units per proof" },
+  { value: "0", label: "Collateral needed" },
+  { value: "1", label: "Anuma ID per person, ever" },
   { value: "0.7 s", label: "To prove in your browser" },
-  { value: "1", label: "Line per person, ever" },
-  { value: "0", label: "Identities on chain" },
+  { value: "107,675", label: "Compute units per proof" },
 ];
 
 /** Anonymous avatars: the verified crowd, drawn without faces on purpose. */
@@ -95,16 +95,16 @@ export function LandingHero() {
           <p className="flex items-center gap-2.5 rounded-full bg-white/70 py-1 pr-3.5 pl-1 text-xs text-gray-700 shadow-sm ring-1 ring-gray-200/80">
             <Crowd />
             <span className="whitespace-nowrap sm:hidden">Verified, never named.</span>
-            <span className="hidden sm:inline">Verified people shop here. None of them named.</span>
+            <span className="hidden sm:inline">Verified people borrow here. None of them named.</span>
           </p>
           <h1 className="mt-6 text-5xl font-semibold tracking-tight text-balance text-gray-950 sm:text-6xl lg:text-7xl">
-            Buy now.
+            Credit without
             <br />
-            Pay later. Privately.
+            your name.
           </h1>
-          <p className="mt-4 text-base text-gray-700 md:text-lg">Private buy now, pay later on Solana. One verified person, one anonymous credit line.</p>
+          <p className="mt-4 text-base text-gray-700 md:text-lg">An anonymous credit identity on Solana. Pay later or get cash, no collateral.</p>
           <Link href="/app" className="mt-7 rounded-full bg-gray-950 px-7 py-3 text-sm font-medium text-white transition-colors hover:bg-gray-800">
-            Open the app
+            Get your Anuma ID
           </Link>
         </div>
 

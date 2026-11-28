@@ -33,16 +33,16 @@ function Section({ id, tone, children }: { id?: string; tone: "gray" | "white"; 
 }
 
 const STEPS = [
-  { icon: Wallet, title: "Connect your wallet", body: "It only signs you in. It never borrows or pays." },
   { icon: ShieldCheck, title: "Verify once", body: "The issuer checks a government ID number once. The chain stores only a scrambled code." },
-  { icon: Fingerprint, title: "Private check", body: "Your browser proves you are verified, without saying who you are, in under a second." },
-  { icon: KeyRound, title: "Pay later", body: "Your line opens on a new private wallet with no SOL needed. Pay any Solana Pay store." },
+  { icon: Fingerprint, title: "Get your Anuma ID", body: "Your browser proves you are verified without saying who you are. The ID lives on a new private wallet." },
+  { icon: Wallet, title: "Pay later or get cash", body: "Pay any Solana Pay store, or get cash to a wallet you choose. No collateral, no SOL needed." },
+  { icon: KeyRound, title: "Grow your tier", body: "Each on-time repayment moves your ID up a tier. Anyone can check it, nobody can name you." },
 ];
 
 function HowItWorks() {
   return (
     <Section id="how" tone="gray">
-      <Heading light="Verify once." dark="Pay later, privately." />
+      <Heading light="Verify once." dark="Borrow without your name." />
       <p data-reveal="up" className="mt-6 max-w-2xl text-lg text-gray-600">
         One button, about a minute. Only the ID check sees personal data, and only the issuer sees it.
       </p>
@@ -62,15 +62,16 @@ function HowItWorks() {
         })}
       </ol>
       <p data-reveal="up" className="mt-12 max-w-3xl text-gray-600">
-        The store is paid in full up front from the lender pool. You pay back from the same private wallet, and each on-time repayment raises your limit by half:{" "}
-        <span className="font-medium whitespace-nowrap text-gray-900">25 → 37.50 → 56.25 → 84.38 → 100 mUSDC.</span>
+        Stores are paid in full up front from the lender pool, and cash goes to the wallet you pick. Each on-time repayment moves your ID up a tier:{" "}
+        <span className="font-medium whitespace-nowrap text-gray-900">Tier 1 at 25 → Tier 5 at 100 mUSDC.</span>
       </p>
     </Section>
   );
 }
 
 const PUBLIC_ROWS = [
-  ["Private wallet", "A fresh key made for one line. No SOL, no history."],
+  ["Anuma ID", "Tier, limit, debt and repayment record. Anyone can check it before lending."],
+  ["Private wallet", "A fresh key that controls the ID. No SOL, no history."],
   ["Limit, debt and due time", "So lenders can price the pool and anyone can flag a default."],
   ["Nullifier", "A one-way tag of the person, the same for every wallet they try."],
 ];
@@ -121,8 +122,8 @@ function Privacy() {
 
 const COMPARE = [
   { label: "Capital you lock", collateral: "More than the loan", identity: "None", anuma: "None" },
-  { label: "Who sees your history", collateral: "Everyone, by wallet", identity: "The lender, and anyone who links the wallet", anuma: "Nobody: each line uses a fresh wallet" },
-  { label: "One person, many accounts", collateral: "Not a concern", identity: "Hard to stop", anuma: "Impossible: one person, one line" },
+  { label: "Who sees your history", collateral: "Everyone, by wallet", identity: "The lender, and anyone who links the wallet", anuma: "Nobody: your ID lives on a fresh wallet" },
+  { label: "One person, many accounts", collateral: "Not a concern", identity: "Hard to stop", anuma: "Impossible: one person, one ID" },
   { label: "A default follows", collateral: "Nobody", identity: "Your public identity", anuma: "The person, without naming them" },
 ];
 
@@ -162,17 +163,17 @@ function Why() {
 
 function OneLine() {
   const rows = [
-    { wallet: "Gb9S…uHg4", note: "First line", ok: true },
+    { wallet: "Gb9S…uHg4", note: "First Anuma ID", ok: true },
     { wallet: "9rso…SB98", note: "Brand-new wallet, same person", ok: false },
   ];
   return (
     <Section tone="white">
       <div className="grid items-center gap-16 lg:grid-cols-2">
         <div>
-          <Heading light="One person, one line." dark="Whatever the wallet." />
+          <Heading light="One person, one ID." dark="Whatever the wallet." />
           <p data-reveal="up" className="mt-6 text-lg text-gray-600">
             Every proof carries a nullifier computed from your identity secret. It reveals nothing about you, and it is the same for every wallet you
-            use. The program seeds each credit line with it, so a second line, or a fresh start after a default, is refused on chain.
+            use. The program seeds each Anuma ID with it, so a second ID, or a fresh start after a default, is refused on chain.
           </p>
         </div>
         <figure data-reveal="right" data-tilt aria-label="Two wallets, one nullifier" className="rounded-3xl bg-gray-50 p-8 ring-1 ring-gray-200">
@@ -195,7 +196,7 @@ function OneLine() {
                     }`}
                   >
                     {row.ok ? <Check aria-hidden className="size-3.5" /> : <X aria-hidden className="size-3.5" />}
-                    {row.ok ? "Opened" : "Refused"}
+                    {row.ok ? "Created" : "Refused"}
                   </span>
                 </div>
               </div>
@@ -212,7 +213,7 @@ function SolanaPay() {
   return (
     <Section id="pay" tone="gray">
       <div className="grid items-center gap-16 lg:grid-cols-2">
-        <figure data-reveal="stagger" aria-label="A Solana Pay invoice paid from an Anuma line" className="order-last lg:order-first">
+        <figure data-reveal="stagger" aria-label="A Solana Pay invoice paid with an Anuma ID" className="order-last lg:order-first">
           <div className="rounded-3xl bg-white p-6 font-mono text-xs leading-relaxed break-all text-gray-600 ring-1 ring-gray-200">
             solana:84t9…FBVX?amount=18&amp;spl-token=GCau…NhoL&amp;reference=C22Q…vUm&amp;label=Corner%20Store
           </div>
@@ -242,7 +243,7 @@ function SolanaPay() {
 }
 
 const FACTS: { term: string; figure: number; decimals?: number; unit: string; detail: string }[] = [
-  { term: "On-chain check", figure: 107675, unit: "compute units", detail: "groth16-solana verifies each new line through the alt_bn128 syscalls." },
+  { term: "On-chain check", figure: 107675, unit: "compute units", detail: "groth16-solana verifies each new Anuma ID through the alt_bn128 syscalls." },
   { term: "Proving", figure: 0.7, decimals: 1, unit: "seconds", detail: "Measured in Chrome. The identity secret never leaves the browser." },
   { term: "Proof system", figure: 16, unit: "tree levels", detail: "Semaphore v4: Groth16 over BN254 on a Merkle tree of verified identities." },
   { term: "Root history", figure: 8, unit: "roots kept", detail: "A proof stays valid while up to seven new people register." },
@@ -282,11 +283,11 @@ function Closing() {
           </span>
         </h2>
         <p data-reveal="up" className="mt-6 max-w-xl text-lg text-gray-300">
-          Open a private credit line on Solana devnet in about a minute. Mock USDC, no real funds.
+          Get your Anuma ID on Solana devnet in about a minute. Mock USDC, no real funds.
         </p>
         <div data-reveal="up" className="mt-8 flex flex-wrap items-center justify-center gap-4">
           <Link href="/app" className="rounded-full bg-white px-4 py-2 font-medium text-gray-950 transition-colors hover:bg-gray-200">
-            Open the app
+            Get your Anuma ID
           </Link>
           <Link href="/pool" className="rounded-full bg-gray-300 px-4 py-2 font-medium text-gray-800 transition-colors hover:bg-gray-400">
             See the lending pool
