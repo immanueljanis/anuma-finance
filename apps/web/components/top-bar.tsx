@@ -7,9 +7,9 @@ import { Mark } from "./mark";
 import { WalletButton } from "./wallet-button";
 
 const NAV = [
-  { href: "/app", label: "Credit" },
-  { href: "/pool", label: "Pool" },
-  { href: "/merchant", label: "Merchant" },
+  { href: "/app", label: "My ID" },
+  { href: "/pool", label: "Lend" },
+  { href: "/merchant", label: "Store" },
 ];
 
 const CLUSTER_LABEL = { devnet: "Devnet", localnet: "Localnet", mainnet: "Mainnet", custom: "Custom RPC" };
