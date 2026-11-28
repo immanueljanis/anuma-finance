@@ -18,7 +18,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 
 /**
  * The one button of the app, a pill like the landing page's. `busy` keeps the width, swaps the icon
- * for a spinner and shows `busyLabel`, so the user always reads what is happening.
+ * for a spinner and shows `busyLabel`, so the user always reads what is happening. A busy button keeps
+ * its colors instead of the disabled gray, and ignores clicks and form submits until the work ends.
  */
 export function Button({
   variant = "primary",
@@ -41,10 +42,11 @@ export function Button({
     <button
       type="button"
       {...rest}
-      disabled={disabled || busy}
+      {...(busy && { type: "button", onClick: undefined, "aria-disabled": true })}
+      disabled={disabled && !busy}
       aria-busy={busy || undefined}
       className={cx(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full font-medium transition-colors duration-150 disabled:cursor-not-allowed",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full font-medium transition-colors duration-150 disabled:cursor-not-allowed aria-busy:cursor-progress",
         size === "sm" && "h-8 px-3.5 text-caption whitespace-nowrap",
         size === "md" && "h-10 px-4.5 text-small",
         size === "lg" && "min-h-11 px-5.5 py-2 text-small",
