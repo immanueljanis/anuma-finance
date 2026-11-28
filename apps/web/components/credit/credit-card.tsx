@@ -1,5 +1,6 @@
 import type { CreditAccount } from "@/lib/anuma/program";
 import { formatSeconds, formatUsdc } from "@/lib/format";
+import { SYMBOL_PATH } from "../mark";
 import { limitLadder, type LineStatus } from "./line-status";
 
 const DOT: Record<LineStatus["key"], string> = {
@@ -29,7 +30,12 @@ export function CreditCard({ credit, status }: { credit: CreditAccount; status: 
       />
       <div className="flex h-full flex-col justify-between">
         <div className="flex items-start justify-between gap-4">
-          <span className="text-lg font-semibold tracking-tight">Anuma</span>
+          <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <svg viewBox="0 0 362 187" aria-hidden className="h-3.5 w-auto text-champagne">
+              <path fill="currentColor" d={SYMBOL_PATH} />
+            </svg>
+            Anuma
+          </span>
           <span className="inline-flex h-7 items-center gap-2 rounded-full bg-white/10 px-3 text-caption font-medium ring-1 ring-white/15">
             <span aria-hidden className={`size-1.5 rounded-full ${DOT[status.key]}`} />
             {status.label}

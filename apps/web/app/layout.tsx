@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   applicationName: "Anuma Finance",
   keywords: ["Anuma Finance", "Anuma", "Solana", "zero-knowledge", "Semaphore", "private credit", "BNPL", "Solana Pay"],
   openGraph: { type: "website", siteName: "Anuma Finance", title, description },
-  twitter: { card: "summary", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
