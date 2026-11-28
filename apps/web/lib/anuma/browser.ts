@@ -99,15 +99,15 @@ export async function relayWithWallet(
 
 /** Program error names from the Anchor logs, mapped to sentences a user can act on. */
 const EXPLAINED: [RegExp, string][] = [
-  [/InvalidProof/, "The zero-knowledge proof did not verify for this wallet. Generate it again."],
-  [/UnknownRoot/, "The member list changed while you were proving. Try again; the new root is already posted."],
+  [/InvalidProof/, "The private check did not pass for this wallet. Try again."],
+  [/UnknownRoot/, "The list of verified people changed during the private check. Try again."],
   [/OverLimit/, "This amount is above your credit limit."],
-  [/DebtOutstanding/, "Repay the open loan before paying another invoice."],
+  [/DebtOutstanding/, "Pay back your open loan before you buy again."],
   [/Defaulted/, "This credit line is in default. It cannot borrow again."],
   [/NotOverdue/, "This loan is not past its due time plus grace yet."],
   [/NoDebt/, "There is no open loan to repay."],
   [/OverRepay/, "The amount is more than the open debt."],
-  [/insufficient funds/i, "The wallet does not hold enough mock USDC for this."],
+  [/insufficient funds/i, "The wallet does not hold enough mUSDC for this."],
 ];
 
 export function explainError(error: unknown): string {

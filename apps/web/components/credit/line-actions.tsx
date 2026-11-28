@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, ClipboardPaste, Coins, Gavel, ReceiptText, RotateCcw, Store, X } from "lucide-react";
+import { ArrowUpRight, ClipboardPaste, ReceiptText, RotateCcw, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { TransferRequest } from "@/lib/solana-pay";
@@ -41,9 +41,13 @@ function PayInvoice({ state }: { state: CreditState }) {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor="invoice" className="text-small font-medium text-ink">
-            Solana Pay link
-          </label>
+          {parsed.request ? (
+            <p className="text-small font-medium text-ink">You are paying</p>
+          ) : (
+            <label htmlFor="invoice" className="text-small font-medium text-ink">
+              Store payment link
+            </label>
+          )}
           {link ? (
             <button
               type="button"
@@ -64,31 +68,35 @@ function PayInvoice({ state }: { state: CreditState }) {
             </button>
           )}
         </div>
-        <textarea
-          id="invoice"
-          rows={2}
-          spellCheck={false}
-          placeholder="solana:…?amount=18&spl-token=…&reference=…"
-          value={link}
-          onChange={(e) => {
-            setLink(e.target.value);
-            pay.setError(null);
-          }}
-          aria-invalid={Boolean(parsed.error)}
-          aria-describedby="invoice-hint"
-          className={`${inputClass} h-auto resize-none py-3 font-mono text-caption [word-break:break-all]`}
-        />
-        <p id="invoice-hint" className={`text-caption ${parsed.error || pasteError ? "text-danger" : "text-muted"}`}>
-          {parsed.error ?? pasteError ?? (
-            <>
-              Any Solana Pay invoice in mock USDC works.{" "}
-              <Link href="/merchant" target="_blank" className="inline-flex items-center gap-0.5 font-medium text-ink underline-offset-2 hover:underline">
-                Get one from the demo store
-                <ArrowUpRight aria-hidden className="size-3" />
-              </Link>
-            </>
-          )}
-        </p>
+        {!parsed.request && (
+          <>
+            <textarea
+              id="invoice"
+              rows={2}
+              spellCheck={false}
+              placeholder="Paste the Solana Pay link from the store's checkout"
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value);
+                pay.setError(null);
+              }}
+              aria-invalid={Boolean(parsed.error)}
+              aria-describedby="invoice-hint"
+              className={`${inputClass} h-auto resize-none py-3 font-mono text-caption [word-break:break-all] placeholder:font-sans placeholder:text-small`}
+            />
+            <p id="invoice-hint" className={`text-caption ${parsed.error || pasteError ? "text-danger" : "text-muted"}`}>
+              {parsed.error ?? pasteError ?? (
+                <>
+                  Any Solana Pay checkout in mUSDC works. The store gets paid in full right away.{" "}
+                  <Link href="/merchant" target="_blank" className="inline-flex items-center gap-0.5 font-medium text-ink underline-offset-2 hover:underline">
+                    Open the demo store
+                    <ArrowUpRight aria-hidden className="size-3" />
+                  </Link>
+                </>
+              )}
+            </p>
+          </>
+        )}
       </div>
 
       {parsed.request && (
@@ -118,93 +126,65 @@ function PayInvoice({ state }: { state: CreditState }) {
           icon={<ReceiptText aria-hidden className="size-4" />}
           disabled={!parsed.request || overLimit}
           busy={pay.busy}
-          busyLabel="Paying from your line"
+          busyLabel="Paying the store"
           onClick={async () => {
             if (parsed.request && (await pay.run(parsed.request))) setLink("");
           }}
         >
-          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC` : "Pay with credit"}
+          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC` : "Pay later"}
         </Button>
-        <span className="text-caption text-muted">Repay within the loan term to raise your limit.</span>
+        <span className="text-caption text-muted">Pay back on time to raise your limit.</span>
       </div>
       {pay.error && <Notice tone="danger">{pay.error}</Notice>}
     </div>
   );
 }
 
+/** Repays the whole loan in one action; the hook tops up demo funds when the private wallet is short. */
 function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
-  const { credit, pseudonymBalance, group, now, actions } = state;
-  const fund = useAction(actions.fundPseudonym);
+  const { credit, group, now, actions } = state;
   const repay = useAction(actions.repay);
-  const markDefault = useAction(actions.markDefault);
   if (!credit || !group) return null;
   const graceEnd = Number(credit.dueTs) + Number(group.graceSecs);
-  const enough = pseudonymBalance !== null && pseudonymBalance >= credit.debt;
 
   return (
     <div className="flex flex-col gap-5">
       {status.key === "overdue" && (
-        <Notice tone="warn" title="Overdue">
-          Repay within {formatSeconds(graceEnd - now)} to keep the line. A late repayment clears the debt but does not raise the limit.
+        <Notice tone="warn" title="Payment is late">
+          Pay within {formatSeconds(graceEnd - now)} to keep your line. A late payment clears the loan but does not raise your limit.
         </Notice>
       )}
       {status.key === "past-grace" && (
         <Notice tone="danger" title="Grace period over">
-          Anyone can now mark this line as defaulted. A default stays with the person, not just this wallet.
+          This line can now be marked as defaulted. A default stays with you, on every wallet you use.
         </Notice>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-surface p-5 ring-1 ring-line">
-        <div>
-          <p className="text-caption text-muted">Pseudonym balance</p>
-          <p className="mt-0.5 text-lg font-semibold tracking-tight text-ink tabular">
-            {pseudonymBalance === null ? "…" : formatUsdc(pseudonymBalance)} <span className="text-small font-normal text-muted">mUSDC</span>
-          </p>
-        </div>
-        {!enough && (
-          <Button variant="secondary" icon={<Coins aria-hidden className="size-4" />} busy={fund.busy} busyLabel="Minting test funds" onClick={() => void fund.run()}>
-            Get 100 test mUSDC
-          </Button>
-        )}
-      </div>
-
-      <p className="text-small text-ink-2">
-        Repay from the pseudonym. Paying from your main wallet would put both keys in one transaction and link them for good.
-      </p>
-
-      <div className="flex flex-wrap gap-3">
-        <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} disabled={!enough} busy={repay.busy} busyLabel="Repaying" onClick={() => void repay.run()}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} busy={repay.busy} busyLabel="Paying back" onClick={() => void repay.run()}>
           Repay {formatUsdc(credit.debt)} mUSDC
         </Button>
-        {status.key === "past-grace" && (
-          <Button variant="danger" size="lg" icon={<Gavel aria-hidden className="size-4" />} busy={markDefault.busy} busyLabel="Marking default" onClick={() => void markDefault.run()}>
-            Mark as defaulted
-          </Button>
-        )}
+        <span className="text-caption text-muted">Demo: test mUSDC is added to your private wallet for you.</span>
       </div>
-      {[fund.error, repay.error, markDefault.error].filter(Boolean).map((message) => (
-        <Notice key={message} tone="danger">
-          {message}
-        </Notice>
-      ))}
+      <p className="text-small text-ink-2">You pay from your private wallet, never your main wallet, so the two stay unlinked.</p>
+      {repay.error && <Notice tone="danger">{repay.error}</Notice>}
     </div>
   );
 }
 
-/** The next action for this line: pay an invoice, repay the open loan, or nothing after a default. */
+/** The next action for this line: pay a store, repay the open loan, or nothing after a default. */
 export function LineActions({ state, status }: { state: CreditState; status: LineStatus }) {
   if (status.key === "defaulted") {
     return (
       <Panel title="Line closed by default">
         <p className="text-small text-ink-2">
-          This line was not repaid within the term and grace period. It cannot borrow again, and because the default is tied to your nullifier, a new
-          wallet cannot open a clean line either.
+          This loan was not paid back in time, so the line is closed. The default stays with you: a new wallet cannot open a new line.
         </p>
       </Panel>
     );
   }
   return status.key === "ready" ? (
-    <Panel title="Pay with credit" description="Buy now from any Solana Pay merchant, repay within the term.">
+    <Panel title="Pay later" description="Buy now at any Solana Pay store. Pay back within the term.">
       <PayInvoice state={state} />
     </Panel>
   ) : (

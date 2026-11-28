@@ -8,7 +8,7 @@ import { LineActions } from "./line-actions";
 import { lineStatus } from "./line-status";
 import { Onboarding } from "./onboarding";
 import { PrivacyBoundary } from "./privacy-boundary";
-import { SecondLine } from "./second-line";
+import { SafetyChecks } from "./safety-checks";
 import { useCredit } from "./use-credit";
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -26,7 +26,7 @@ export function CreditApp() {
       <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">{credit ? "Your credit" : "Private credit"}</h1>
-          <p className="mt-2 max-w-xl text-body text-ink-2">Verified once. Every line opens from a fresh wallet with a zero-knowledge proof.</p>
+          <p className="mt-2 max-w-xl text-body text-ink-2">Shop now, pay later. Verified once, never named.</p>
         </div>
         {group && (
           <ul aria-label="Credit terms" className="flex flex-wrap gap-2 text-caption text-ink-2">
@@ -71,11 +71,11 @@ export function CreditApp() {
               {pseudonym ? (
                 <LineActions state={state} status={status} />
               ) : (
-                <Notice tone="warn" title="Pseudonym key not found">
-                  This line was opened with a pseudonym this browser cannot derive. Use the wallet that opened it.
+                <Notice tone="warn" title="Private wallet not found">
+                  This line was opened from a private wallet this browser cannot find. Connect the wallet you used to open it.
                 </Notice>
               )}
-              <SecondLine state={state} />
+              <SafetyChecks state={state} status={status} />
             </>
           ) : loadingLine ? (
             <div aria-busy className="grid items-center gap-10 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">

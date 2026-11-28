@@ -10,7 +10,7 @@ import { borrowIx, creditPda, decodeCredit, markDefaultIx, openCreditIx, repayIx
 import { useChainOffset, useNow } from "@/lib/clock";
 import { readLocal, useLocalValue, writeLocal } from "@/lib/local-store";
 import { parseTransferRequest, type TransferRequest } from "@/lib/solana-pay";
-import { USDC_DECIMALS } from "@/lib/format";
+import { USDC_DECIMALS, formatUsdc } from "@/lib/format";
 import { be32 } from "@/lib/zk/encoding";
 import { IDENTITY_MESSAGE, identityFromSignature, nullifierOf, pseudonymOf } from "@/lib/zk/identity";
 
@@ -19,7 +19,8 @@ export type Activity = { kind: "register" | "open" | "pay" | "repay" | "faucet" 
 /** Result of the "second line from a new wallet" check, shown as the Sybil-resistance moment. */
 export type SecondLineResult = { pseudonym: string; refused: boolean; message: string };
 
-export type ProofProgress = { phase: "syncing" | "proving" | "sending"; provingMs?: number } | null;
+/** Where the one-button setup is: wallet signature, ID check, proof, then the open_credit transaction. */
+export type Progress = { phase: "signing" | "verifying" | "syncing" | "proving" | "sending"; provingMs?: number } | null;
 
 const identityKey = (wallet: string) => `anuma:identity:${wallet}`;
 const activityKey = (commitment: string) => `anuma:activity:${commitment}`;
@@ -106,43 +107,24 @@ export function useCredit() {
     [currentIdentity, pseudonymIndex],
   );
 
-  const balanceKey = group && credit ? `${group.usdcMint}:${credit.pseudonym.toBase58()}` : null;
-  const [balanceVersion, setBalanceVersion] = useState(0);
-  const [balanceState, setBalanceState] = useState<{ key: string; value: bigint } | null>(null);
-  useEffect(() => {
-    if (!balanceKey) return;
-    const [mint, owner] = balanceKey.split(":");
-    const ata = getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(owner), true);
-    let live = true;
-    connection.getTokenAccountBalance(ata, "confirmed").then(
-      (result) => live && setBalanceState({ key: balanceKey, value: BigInt(result.value.amount) }),
-      () => live && setBalanceState({ key: balanceKey, value: 0n }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [connection, balanceKey, balanceVersion]);
-  const pseudonymBalance = balanceState?.key === balanceKey ? balanceState.value : null;
-
   const hasDebt = Boolean(credit && credit.debt > 0n);
   const clockOffset = useChainOffset(connection, hasDebt);
   const now = useNow(hasDebt) + clockOffset;
 
-  const [proof, setProof] = useState<ProofProgress>(null);
+  const [progress, setProgress] = useState<Progress>(null);
   const [secondLineState, setSecondLineState] = useState<(SecondLineResult & { key: string }) | null>(null);
   const secondLine = secondLineState && secondLineState.key === nullifierHex ? secondLineState : null;
   const [secondAttempts, setSecondAttempts] = useState(0);
 
-  const record = (entry: Omit<Activity, "at">) => {
-    if (!commitment) return;
-    const key = activityKey(commitment);
+  const record = (entry: Omit<Activity, "at">, owner: string | null = commitment) => {
+    if (!owner) return;
+    const key = activityKey(owner);
     const next = [{ ...entry, at: Math.floor(Date.now() / 1000) }, ...parseActivity(readLocal(key))].slice(0, 30);
     writeLocal(key, JSON.stringify(next));
   };
 
   const reloadLine = () => {
     setCreditVersion((v) => v + 1);
-    setBalanceVersion((v) => v + 1);
   };
 
   const refresh = () => {
@@ -150,59 +132,75 @@ export function useCredit() {
     reloadLine();
   };
 
-  const createIdentity = async () => {
+  const createIdentity = async (): Promise<Identity> => {
     if (!walletAddress || !signMessage) throw new Error("This wallet cannot sign messages. Try Phantom, Solflare or Backpack.");
     const signature = await signMessage(IDENTITY_MESSAGE);
-    writeLocal(identityKey(walletAddress), identityFromSignature(signature).export());
+    const made = identityFromSignature(signature);
+    writeLocal(identityKey(walletAddress), made.export());
+    return made;
   };
 
-  const register = async (idNumber: string) => {
-    if (!publicKey || !signTransaction || !currentIdentity) throw new Error("Connect a wallet and create your identity first");
+  const register = async (identity: Identity, idNumber: string) => {
+    if (!publicKey || !signTransaction) throw new Error("Connect a wallet first");
     const { tx } = await postJson<{ tx: string }>("/api/register", {
       wallet: publicKey.toBase58(),
       idNumber,
-      commitment: currentIdentity.commitment.toString(),
+      commitment: identity.commitment.toString(),
     });
     const signed = await signTransaction(Transaction.from(decodeBase64(tx)));
     const signature = await connection.sendRawTransaction(signed.serialize());
     await connection.confirmTransaction(signature, "confirmed");
     await postJson("/api/root/sync");
-    record({ kind: "register", label: "Verified once with the issuer", signature });
-    setGroupState({ data: await fetchGroup(), error: null });
+    record({ kind: "register", label: "ID verified, once", signature }, identity.commitment.toString());
   };
 
-  /** Proves membership for pseudonym `index` and sends open_credit through the relayer. */
-  const proveAndOpen = async (index: number) => {
-    if (!currentIdentity) throw new Error("Create your identity first");
-    setProof({ phase: "syncing" });
+  /** Proves membership for pseudonym `index` of `identity` and sends open_credit through the relayer. */
+  const proveAndOpen = async (identity: Identity, index: number) => {
+    setProgress({ phase: "syncing" });
+    await postJson("/api/root/sync");
+    const fresh = await fetchGroup();
+    setGroupState({ data: fresh, error: null });
+    const target = pseudonymOf(identity, index);
+    setProgress({ phase: "proving" });
+    const { proveCredit } = await import("@/lib/zk/prove");
+    const made = await proveCredit(identity, fresh.commitments.map(BigInt), target.publicKey.toBytes());
+    setProgress({ phase: "sending", provingMs: made.provingMs });
+    const tx = new Transaction().add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 250_000 }),
+      openCreditIx({ payer: new PublicKey(fresh.relayer), pseudonym: target.publicKey, ...made }),
+    );
+    const sent = await relay(connection, fresh.relayer, tx, [target]);
+    return { ...sent, pseudonym: target.publicKey.toBase58(), provingMs: made.provingMs };
+  };
+
+  /**
+   * The whole setup behind one button: sign to derive the identity, verify the ID once, then prove
+   * and open the line. Each part is skipped when it is already done, so a returning user on a new
+   * device only signs, and a failed run resumes where it stopped.
+   */
+  const getCreditLine = async (idNumber: string | null) => {
     try {
-      await postJson("/api/root/sync");
-      const fresh = await fetchGroup();
-      setGroupState({ data: fresh, error: null });
-      const target = pseudonymOf(currentIdentity, index);
-      setProof({ phase: "proving" });
-      const { proveCredit } = await import("@/lib/zk/prove");
-      const made = await proveCredit(currentIdentity, fresh.commitments.map(BigInt), target.publicKey.toBytes());
-      setProof({ phase: "sending", provingMs: made.provingMs });
-      const tx = new Transaction().add(
-        ComputeBudgetProgram.setComputeUnitLimit({ units: 250_000 }),
-        openCreditIx({ payer: new PublicKey(fresh.relayer), pseudonym: target.publicKey, ...made }),
-      );
-      const sent = await relay(connection, fresh.relayer, tx, [target]);
-      return { ...sent, pseudonym: target.publicKey.toBase58(), provingMs: made.provingMs };
+      setProgress({ phase: "signing" });
+      const identity = currentIdentity ?? (await createIdentity());
+      const owner = identity.commitment.toString();
+      const members = (await fetchGroup()).commitments;
+      if (!members.includes(owner)) {
+        if (!idNumber) throw new Error("Enter your ID number to verify once.");
+        setProgress({ phase: "verifying" });
+        await register(identity, idNumber);
+      }
+      const existing = await connection.getAccountInfo(creditPda(be32(nullifierOf(identity))), "confirmed");
+      if (!existing) {
+        const opened = await proveAndOpen(identity, 0);
+        record(
+          { kind: "open", label: `Credit line opened (private check took ${(opened.provingMs / 1000).toFixed(1)} s)`, signature: opened.signature },
+          owner,
+        );
+      }
+      refresh();
     } finally {
-      setProof(null);
+      setProgress(null);
     }
-  };
-
-  const openCredit = async () => {
-    const opened = await proveAndOpen(0);
-    record({
-      kind: "open",
-      label: `Opened an anonymous line after ${(opened.provingMs / 1000).toFixed(1)} s of proving`,
-      signature: opened.signature,
-    });
-    reloadLine();
   };
 
   const trySecondLine = async () => {
@@ -212,7 +210,7 @@ export function useCredit() {
     setSecondLineState(null);
     const target = pseudonymOf(currentIdentity, index).publicKey.toBase58();
     try {
-      await proveAndOpen(index);
+      await proveAndOpen(currentIdentity, index);
       setSecondLineState({
         key: nullifierHex,
         pseudonym: target,
@@ -225,23 +223,24 @@ export function useCredit() {
         key: nullifierHex,
         pseudonym: target,
         refused: true,
-        message:
-          "Refused by the program. The proof was valid, but it carries the same nullifier as your first line, and that nullifier already owns a line.",
+        message: "The private check passed, but it showed the same person who already holds a line. A new wallet does not make a new person.",
       });
+    } finally {
+      setProgress(null);
     }
   };
 
   const parseInvoice = (link: string): TransferRequest => {
     const request = parseTransferRequest(link, USDC_DECIMALS);
-    if (group && request.splToken.toBase58() !== group.usdcMint) throw new Error("This invoice asks for a different token than Anuma's mock USDC");
-    if (request.amount <= 0n) throw new Error("This invoice has no amount to pay");
+    if (group && request.splToken.toBase58() !== group.usdcMint) throw new Error("This payment link asks for a different token than mUSDC");
+    if (request.amount <= 0n) throw new Error("This payment link has no amount to pay");
     return request;
   };
 
   const payInvoice = async (request: TransferRequest) => {
     if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
     const merchantToken = getAssociatedTokenAddressSync(request.splToken, request.recipient, true);
-    if (!(await connection.getAccountInfo(merchantToken))) throw new Error("The merchant has no token account for mock USDC yet");
+    if (!(await connection.getAccountInfo(merchantToken))) throw new Error("This store cannot receive mUSDC yet");
     const tx = new Transaction().add(
       borrowIx({
         pseudonym: pseudonym.publicKey,
@@ -252,23 +251,28 @@ export function useCredit() {
       }),
     );
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
-    record({ kind: "pay", label: `Paid ${request.label ?? "a merchant"}${request.message ? `: ${request.message}` : ""}`, signature });
+    record({ kind: "pay", label: `Paid ${request.label ?? "a store"}${request.message ? `: ${request.message}` : ""}`, signature });
     reloadLine();
   };
 
-  const fundPseudonym = async () => {
-    if (!credit) return;
-    const { signature } = await postJson<{ signature: string }>("/api/faucet", { owner: credit.pseudonym.toBase58() });
-    record({ kind: "faucet", label: "Received 100 test mUSDC on the pseudonym", signature });
-    setBalanceVersion((v) => v + 1);
-  };
-
+  /**
+   * Repays the whole debt from the private wallet. On devnet the wallet holds no real money, so when
+   * it is short the demo faucet tops it up first; the user sees one action.
+   */
   const repay = async () => {
     if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
     const payerToken = getAssociatedTokenAddressSync(new PublicKey(group.usdcMint), pseudonym.publicKey, true);
+    const balance = await connection.getTokenAccountBalance(payerToken, "confirmed").then(
+      (result) => BigInt(result.value.amount),
+      () => 0n,
+    );
+    if (balance < credit.debt) {
+      const { signature } = await postJson<{ signature: string }>("/api/faucet", { owner: pseudonym.publicKey.toBase58() });
+      record({ kind: "faucet", label: "Demo funds added to your private wallet", signature });
+    }
     const tx = new Transaction().add(repayIx({ payer: pseudonym.publicKey, credit: creditPda(credit.nullifier), payerToken, amount: credit.debt }));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
-    record({ kind: "repay", label: "Repaid the open loan", signature });
+    record({ kind: "repay", label: `Repaid ${formatUsdc(credit.debt)} mUSDC`, signature });
     reloadLine();
   };
 
@@ -290,13 +294,12 @@ export function useCredit() {
     memberIndex,
     credit,
     pseudonym,
-    pseudonymBalance,
     activity,
-    proof,
+    progress,
     secondLine,
     now,
     clockOffset,
-    actions: { refresh, createIdentity, register, openCredit, trySecondLine, parseInvoice, payInvoice, fundPseudonym, repay, markDefault },
+    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, repay, markDefault },
   };
 }
 
