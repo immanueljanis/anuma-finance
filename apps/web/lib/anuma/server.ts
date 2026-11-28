@@ -1,6 +1,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Group } from "@semaphore-protocol/group";
+import { ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, clusterApiUrl } from "@solana/web3.js";
 import bs58 from "bs58";
 import { be32, fromBe32 } from "../zk/encoding.ts";
@@ -104,20 +105,48 @@ export async function syncRoot(conn: Connection): Promise<{ root: string; member
   return { root: fromBe32(root).toString(), members: commitments.length, signature };
 }
 
-const RELAYABLE = new Set(["open_credit", "deposit", "borrow", "repay", "mark_default"].map((n) => Buffer.from(discriminator("global", n)).toString("hex")));
-const OPEN_CREDIT = Buffer.from(discriminator("global", "open_credit")).toString("hex");
+const hexOf = (name: string) => Buffer.from(discriminator("global", name)).toString("hex");
+const RELAYABLE = new Set(["open_credit", "deposit", "borrow", "repay", "mark_default"].map(hexOf));
+const OPEN_CREDIT = hexOf("open_credit");
+const BORROW = hexOf("borrow");
+
+/** Position of the receiving token account in `borrowIx`. */
+const BORROW_TARGET = 4;
+
+/** Instruction tag of the associated token program's CreateIdempotent. */
+const CREATE_IDEMPOTENT = 1;
+
+/**
+ * True when `ix` creates the token account that a `borrow` in the same transaction pays into, with
+ * the relayer only as rent payer. A loan can then reach a wallet that has never held mUSDC. The
+ * program checks the account's mint in `borrow`, so an account for another mint fails simulation and
+ * is never sent. Each such account needs a borrow, so a verified line, which bounds the rent spent.
+ */
+function fundsBorrowTarget(ix: Transaction["instructions"][number], borrowTargets: PublicKey[], server: PublicKey) {
+  if (ix.data.length !== 1 || ix.data[0] !== CREATE_IDEMPOTENT) return false;
+  if (!ix.keys[0]?.pubkey.equals(server) || ix.keys.slice(1).some((k) => k.pubkey.equals(server))) return false;
+  return borrowTargets.some((target) => ix.keys[1]?.pubkey.equals(target));
+}
 
 /**
  * Accepts a transaction for the relayer only when the server key is the fee payer, every
- * instruction is a compute-budget instruction or a relayable Anuma instruction, and the server key
- * signs nothing else except as rent payer of `open_credit`. The server signature covers the whole
- * message, so without the last rule a caller could make the server authorize a token transfer.
+ * instruction is a compute-budget instruction, a relayable Anuma instruction or the creation of a
+ * borrow's receiving token account, and the server key signs nothing else except as rent payer of
+ * `open_credit` or that account. The server signature covers the whole message, so without the last
+ * rule a caller could make the server authorize a token transfer.
  */
 export function checkRelayable(tx: Transaction, server: PublicKey): string | null {
   if (!tx.feePayer?.equals(server)) return "fee payer must be the relayer";
   if (tx.instructions.length === 0 || tx.instructions.length > 4) return "unexpected instruction count";
+  const borrowTargets = tx.instructions
+    .filter((ix) => ix.programId.equals(PROGRAM_ID) && Buffer.from(ix.data.subarray(0, 8)).toString("hex") === BORROW)
+    .flatMap((ix) => (ix.keys[BORROW_TARGET] ? [ix.keys[BORROW_TARGET].pubkey] : []));
   for (const ix of tx.instructions) {
     if (ix.programId.equals(ComputeBudgetProgram.programId)) continue;
+    if (ix.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID)) {
+      if (!fundsBorrowTarget(ix, borrowTargets, server)) return "the relayer only creates the token account a borrow pays into";
+      continue;
+    }
     if (!ix.programId.equals(PROGRAM_ID)) return `program ${ix.programId.toBase58()} is not allowed`;
     const disc = Buffer.from(ix.data.subarray(0, 8)).toString("hex");
     if (!RELAYABLE.has(disc)) return "instruction is not relayable";

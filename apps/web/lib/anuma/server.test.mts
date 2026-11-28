@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Identity } from "@semaphore-protocol/identity";
+import {
+  createAssociatedTokenAccountIdempotentInstruction,
+  createAssociatedTokenAccountInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { fromBe32 } from "../zk/encoding.ts";
 import { borrowIx, depositIx, markDefaultIx, openCreditIx, repayIx } from "./program.ts";
@@ -43,6 +48,20 @@ test("relayer accepts a lender deposit but never one that spends the relayer's t
 test("relayer rejects a repay that would spend the relayer's own tokens", () => {
   const tx = txOf(repayIx({ payer: server, credit, payerToken: Keypair.generate().publicKey, amount: 1n }));
   assert.match(checkRelayable(tx, server) ?? "", /relayer key/);
+});
+
+test("relayer pays for the token account a borrow sends cash into, and no other", () => {
+  const mint = Keypair.generate().publicKey;
+  const owner = Keypair.generate().publicKey;
+  const target = getAssociatedTokenAddressSync(mint, owner, true);
+  const create = (payer: PublicKey, account: PublicKey, holder = owner) => createAssociatedTokenAccountIdempotentInstruction(payer, account, holder, mint);
+  const borrow = borrowIx({ pseudonym, credit, merchantToken: target, amount: 1n });
+
+  assert.equal(checkRelayable(txOf(create(server, target), borrow), server), null);
+  assert.match(checkRelayable(txOf(create(server, target)), server) ?? "", /borrow pays into/);
+  assert.match(checkRelayable(txOf(create(server, Keypair.generate().publicKey), borrow), server) ?? "", /borrow pays into/);
+  assert.match(checkRelayable(txOf(create(server, target, server), borrow), server) ?? "", /borrow pays into/);
+  assert.match(checkRelayable(txOf(createAssociatedTokenAccountInstruction(server, target, owner, mint), borrow), server) ?? "", /borrow pays into/);
 });
 
 test("relayer rejects other programs, a foreign fee payer and non-relayable instructions", () => {
