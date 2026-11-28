@@ -9,14 +9,24 @@ import { useEffect, useState } from "react";
 import { fetchGroup, getJson, postJson, relay, relayWithWallet } from "@/lib/anuma/browser";
 import { depositIx, markDefaultIx } from "@/lib/anuma/program";
 import { useChainOffset, useNow } from "@/lib/clock";
-import { formatSeconds, formatUsdc } from "@/lib/format";
+import { formatSeconds, formatUsdc, shortKey } from "@/lib/format";
 import { parseUnits } from "@/lib/solana-pay";
-import { lineStatus, type LineStatus } from "../credit/line-status";
+import Link from "next/link";
+import { limitLadder, lineStatus, tierOf, type LineStatus } from "../credit/line-status";
 import { useAction } from "../credit/use-action";
-import { Address, Button, Field, Notice, Panel, Pill, Skeleton, inputClass } from "../ui";
+import { Button, Field, Notice, Panel, Pill, Skeleton, inputClass } from "../ui";
 
 type PoolLine = { address: string; pseudonym: string; limit: string; debt: string; dueTs: number; repaidCount: number; defaulted: boolean };
-type PoolState = { vault: string; vaultBalance: string; usdcMint: string; graceSecs: string; memberCount: number; lines: PoolLine[] };
+type PoolState = {
+  vault: string;
+  vaultBalance: string;
+  usdcMint: string;
+  startLimit: string;
+  maxUnsecuredLimit: string;
+  graceSecs: string;
+  memberCount: number;
+  lines: PoolLine[];
+};
 
 const SEVERITY: Record<LineStatus["key"], number> = { "past-grace": 0, overdue: 1, open: 2, ready: 3, defaulted: 4 };
 
@@ -179,7 +189,7 @@ function MarkDefault({ line, onDone }: { line: PoolLine; onDone: () => void }) {
   );
 }
 
-/** Lender view: liquidity, deposits, and the public ledger of anonymous credit lines. */
+/** Lender view: liquidity, deposits, and the public ledger of Anuma IDs, each linked to its public record. */
 export function PoolApp() {
   const { data, error, reload } = usePool();
   const lines = data?.lines ?? [];
@@ -187,6 +197,7 @@ export function PoolApp() {
   const openLoans = lines.some((l) => l.debt !== "0" && !l.defaulted);
   const now = useNow(openLoans) + useChainOffset(connection, openLoans);
   const grace = BigInt(data?.graceSecs ?? "0");
+  const ladder = data ? limitLadder(BigInt(data.startLimit), BigInt(data.maxUnsecuredLimit)) : [];
   const rows = lines
     .map((line) => ({ line, status: lineStatus({ debt: BigInt(line.debt), dueTs: BigInt(line.dueTs), defaulted: line.defaulted }, grace, now) }))
     .sort((a, b) => SEVERITY[a.status.key] - SEVERITY[b.status.key] || Number(BigInt(b.line.limit) - BigInt(a.line.limit)));
@@ -197,7 +208,7 @@ export function PoolApp() {
     <div className="flex flex-col gap-10">
       <header className="max-w-2xl">
         <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">Lending pool</h1>
-        <p className="mt-2 text-body text-ink-2">Every line belongs to a verified person. None of them says which one, so you lend on repayment behavior.</p>
+        <p className="mt-2 text-body text-ink-2">Every Anuma ID belongs to one verified person. None of them says which one, so you lend on repayment behavior.</p>
       </header>
 
       {error && (
@@ -209,12 +220,12 @@ export function PoolApp() {
       <dl className="grid grid-cols-2 divide-line rounded-panel bg-bg shadow-[var(--shadow-raise)] ring-1 ring-line sm:grid-cols-4 sm:divide-x [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(-n+2)]:border-line sm:[&>*:nth-child(-n+2)]:border-b-0">
         <Stat label="Vault liquidity" value={data ? formatUsdc(data.vaultBalance) : null} unit="mUSDC" />
         <Stat label="Outstanding" value={data ? formatUsdc(outstanding) : null} unit="mUSDC" />
-        <Stat label="Credit lines" value={data ? String(lines.length) : null} unit={data ? `of ${data.memberCount} verified` : undefined} />
-        <Stat label="Defaulted" value={data ? String(defaulted) : null} unit={data ? "lines" : undefined} />
+        <Stat label="Anuma IDs" value={data ? String(lines.length) : null} unit={data ? `of ${data.memberCount} verified` : undefined} />
+        <Stat label="Defaulted" value={data ? String(defaulted) : null} unit={data ? "IDs" : undefined} />
       </dl>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
-        <Panel className="min-w-0" title="Credit lines" description="Public on Solana. Sorted by what needs attention first.">
+        <Panel className="min-w-0" title="Anuma IDs" description="Public on Solana. Open an ID to see its full record. Sorted by what needs attention first.">
           {!data ? (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-5 w-full" />
@@ -222,13 +233,14 @@ export function PoolApp() {
               <Skeleton className="h-5 w-2/3" />
             </div>
           ) : rows.length === 0 ? (
-            <p className="text-small text-muted">No credit lines yet. The first one appears here as soon as a verified person opens it on the Credit page.</p>
+            <p className="text-small text-muted">No Anuma IDs yet. The first one appears here as soon as a verified person creates it on the My ID page.</p>
           ) : (
             <div className="-mx-5 overflow-x-auto">
-              <table className="w-full min-w-[40rem] text-left text-small">
+              <table className="w-full min-w-[44rem] text-left text-small">
                 <thead>
                   <tr className="border-b border-line text-caption text-muted">
-                    <th scope="col" className="px-5 pb-2.5 font-medium">Private wallet</th>
+                    <th scope="col" className="px-5 pb-2.5 font-medium">Anuma ID</th>
+                    <th scope="col" className="px-3 pb-2.5 font-medium">Tier</th>
                     <th scope="col" className="px-3 pb-2.5 text-right font-medium">Limit</th>
                     <th scope="col" className="px-3 pb-2.5 text-right font-medium">Open debt</th>
                     <th scope="col" className="px-3 pb-2.5 font-medium">Due</th>
@@ -240,8 +252,11 @@ export function PoolApp() {
                   {rows.map(({ line, status }) => (
                     <tr key={line.address} className="align-middle">
                       <td className="px-5 py-3">
-                        <Address value={line.pseudonym} head={4} tail={4} />
+                        <Link href={`/id/${line.address}`} className="font-mono text-small whitespace-nowrap text-ink underline-offset-2 hover:underline" title={line.address}>
+                          {shortKey(line.address, 4, 4)}
+                        </Link>
                       </td>
+                      <td className="px-3 py-3 text-ink-2 tabular">{line.defaulted ? "–" : `T${tierOf(BigInt(line.limit), ladder)}`}</td>
                       <td className="px-3 py-3 text-right tabular text-ink">{formatUsdc(line.limit)}</td>
                       <td className="px-3 py-3 text-right tabular text-ink">{formatUsdc(line.debt)}</td>
                       <td className="px-3 py-3 tabular text-ink-2">
@@ -260,15 +275,15 @@ export function PoolApp() {
         </Panel>
 
         <aside className="flex min-w-0 flex-col gap-6">
-          <Panel title="Add liquidity" description="Deposits fund every line in the pool.">
+          <Panel title="Add liquidity" description="Deposits fund every pay-later and cash loan in the pool.">
             {data ? <Deposit usdcMint={data.usdcMint} onDone={reload} /> : <Skeleton className="h-24 w-full" />}
           </Panel>
-          <Panel title="Why anonymous lines are safe to fund">
+          <Panel title="Why anonymous IDs are safe to fund">
             <ul className="flex flex-col gap-3.5 text-small text-ink-2">
               {[
-                "Every line needs a zero-knowledge proof of a verified person, checked on chain.",
-                "One person holds one line, ever. A defaulter cannot return with a new wallet.",
-                "Limits start small and grow only with on-time repayments.",
+                "Every Anuma ID needs a zero-knowledge proof of a verified person, checked on chain.",
+                "One person holds one ID, ever. A defaulter cannot return with a new wallet.",
+                "Limits start at Tier 1 and grow only with on-time repayments.",
                 `Anyone can flag a default here once ${data ? formatSeconds(Number(data.graceSecs)) : "the"} of grace has passed.`,
               ].map((point) => (
                 <li key={point} className="flex gap-3">

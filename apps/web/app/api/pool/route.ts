@@ -5,8 +5,8 @@ import { fetchConfig, rpc } from "@/lib/anuma/server";
 import { fail, messageOf } from "@/lib/anuma/http";
 
 /**
- * Public pool state: vault liquidity and every credit line. A line lists only what the chain
- * stores (pseudonym, limit, debt, due time, history), which is exactly what a lender can see.
+ * Public pool state: vault liquidity and every Anuma ID. An ID lists only what the chain stores
+ * (private wallet, limit, debt, due time, history), which is exactly what a lender can see.
  */
 export async function GET() {
   await connection();
@@ -36,6 +36,8 @@ export async function GET() {
       vault: config.vault.toBase58(),
       vaultBalance: vault.value.amount,
       usdcMint: config.usdcMint.toBase58(),
+      startLimit: config.startLimit.toString(),
+      maxUnsecuredLimit: config.maxUnsecuredLimit.toString(),
       graceSecs: config.graceSecs.toString(),
       memberCount: config.memberCount,
       lines,
