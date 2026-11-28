@@ -95,10 +95,14 @@ export function LandingHero() {
           <p className="flex items-center gap-2.5 rounded-full bg-white/70 py-1 pr-3.5 pl-1 text-xs text-gray-700 shadow-sm ring-1 ring-gray-200/80">
             <Crowd />
             <span className="whitespace-nowrap sm:hidden">Verified, never named.</span>
-            <span className="hidden sm:inline">Verified people borrow here. None of them named.</span>
+            <span className="hidden sm:inline">Verified people shop here. None of them named.</span>
           </p>
-          <h1 className="mt-6 text-5xl font-semibold tracking-tight text-gray-950 sm:text-6xl lg:text-7xl">Private. Verified. Credit.</h1>
-          <p className="mt-4 text-base text-gray-700 md:text-lg">Unsecured credit on Solana, without showing who you are.</p>
+          <h1 className="mt-6 text-5xl font-semibold tracking-tight text-balance text-gray-950 sm:text-6xl lg:text-7xl">
+            Buy now.
+            <br />
+            Pay later. Privately.
+          </h1>
+          <p className="mt-4 text-base text-gray-700 md:text-lg">Private buy now, pay later on Solana. One verified person, one anonymous credit line.</p>
           <Link href="/app" className="mt-7 rounded-full bg-gray-950 px-7 py-3 text-sm font-medium text-white transition-colors hover:bg-gray-800">
             Open the app
           </Link>

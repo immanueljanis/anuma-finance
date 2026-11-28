@@ -33,18 +33,18 @@ function Section({ id, tone, children }: { id?: string; tone: "gray" | "white"; 
 }
 
 const STEPS = [
-  { icon: Wallet, title: "Connect your wallet", body: "Your main wallet proves you are you, once. It never pays or borrows." },
-  { icon: Fingerprint, title: "Create a private identity", body: "Sign one message. Your browser turns it into a Semaphore identity. Nothing is sent." },
-  { icon: ShieldCheck, title: "Verify once", body: "The issuer checks your government ID once. The chain stores a keyed hash of it, never the number." },
-  { icon: KeyRound, title: "Open a line from a fresh wallet", body: "Your browser proves you are verified, in under a second. A relayer pays the fee." },
+  { icon: Wallet, title: "Connect your wallet", body: "It only signs you in. It never borrows or pays." },
+  { icon: ShieldCheck, title: "Verify once", body: "The issuer checks a government ID number once. The chain stores only a scrambled code." },
+  { icon: Fingerprint, title: "Private check", body: "Your browser proves you are verified, without saying who you are, in under a second." },
+  { icon: KeyRound, title: "Pay later", body: "Your line opens on a new private wallet with no SOL needed. Pay any Solana Pay store." },
 ];
 
 function HowItWorks() {
   return (
     <Section id="how" tone="gray">
-      <Heading light="Verify once." dark="Borrow privately." />
+      <Heading light="Verify once." dark="Pay later, privately." />
       <p data-reveal="up" className="mt-6 max-w-2xl text-lg text-gray-600">
-        Four steps, about a minute. Only step three asks for personal data, and only the issuer sees it.
+        One button, about a minute. Only the ID check sees personal data, and only the issuer sees it.
       </p>
       <ol data-reveal="stagger" className="mt-16 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {STEPS.map((step, i) => {
@@ -62,7 +62,7 @@ function HowItWorks() {
         })}
       </ol>
       <p data-reveal="up" className="mt-12 max-w-3xl text-gray-600">
-        Then pay any Solana Pay merchant from your line, and repay from the same wallet. Each on-time repayment raises your limit by half:{" "}
+        The store is paid in full up front from the lender pool. You pay back from the same private wallet, and each on-time repayment raises your limit by half:{" "}
         <span className="font-medium whitespace-nowrap text-gray-900">25 → 37.50 → 56.25 → 84.38 → 100 mUSDC.</span>
       </p>
     </Section>
@@ -70,7 +70,7 @@ function HowItWorks() {
 }
 
 const PUBLIC_ROWS = [
-  ["Pseudonym wallet", "A fresh key made for one line. No SOL, no history."],
+  ["Private wallet", "A fresh key made for one line. No SOL, no history."],
   ["Limit, debt and due time", "So lenders can price the pool and anyone can flag a default."],
   ["Nullifier", "A one-way tag of the person, the same for every wallet they try."],
 ];
