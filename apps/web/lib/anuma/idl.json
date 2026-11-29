@@ -11,7 +11,7 @@
       "name": "borrow",
       "docs": [
         "Pays a merchant from the vault on behalf of the pseudonym (buy now, pay later). One open loan",
-        "at a time, up to the current limit. The debt is the amount plus the flat loan fee."
+        "at a time, up to the current limit, due in one month with no fee."
       ],
       "discriminator": [
         228,
@@ -96,8 +96,8 @@
     {
       "name": "borrow_in_installments",
       "docs": [
-        "Pays a merchant from the vault and splits the loan, plus the flat loan fee, into `count`",
-        "installments (2 to 4), one every loan term. The first is due one term from now; `due_ts`",
+        "Pays a merchant from the vault and splits the loan, plus its fee, into `count` monthly",
+        "installments (3, 6 or 12), one every loan term. The first is due one term from now; `due_ts`",
         "always holds the next installment, so `mark_default` fires when any installment is missed past",
         "grace. The relayer pays the Plan account's rent the first time; later plans reuse it."
       ],
@@ -1098,7 +1098,7 @@
     {
       "code": 6012,
       "name": "BadInstallments",
-      "msg": "Installments must be between 2 and 4"
+      "msg": "Installments must be 3, 6 or 12 months"
     },
     {
       "code": 6013,

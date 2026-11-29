@@ -123,10 +123,12 @@ test("Plan decodes with the program's field order and installment instructions e
   assert.equal(pay.keys[3].pubkey.toBase58(), planPda(credit).toBase58());
 });
 
-test("the flat loan fee is 3%, rounded down like the program", () => {
-  assert.equal(loanFee(18_000_000n), 540_000n);
-  assert.equal(loanFee(25_000_000n), 750_000n);
-  assert.equal(loanFee(33n), 0n);
+test("loans up to 3 months are free; longer ones cost 1.93% per month, rounded down like the program", () => {
+  assert.equal(loanFee(18_000_000n, 1), 0n);
+  assert.equal(loanFee(18_000_000n, 3), 0n);
+  assert.equal(loanFee(18_000_000n, 6), 2_084_400n);
+  assert.equal(loanFee(25_000_000n, 12), 5_790_000n);
+  assert.equal(loanFee(33n, 6), 3n);
 });
 
 test("decoders reject an account of another type", () => {

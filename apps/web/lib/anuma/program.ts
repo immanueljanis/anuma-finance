@@ -13,11 +13,21 @@ export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_ANUMA_PROGRAM_ID
 
 export const ROOT_HISTORY = 8;
 
-/** Flat fee on every loan, in basis points (3%), as `LOAN_FEE_BPS` in the program. It is the lenders' yield. */
-export const LOAN_FEE_BPS = 300n;
+/** Tenors a loan can be split into, in monthly installments, as `INSTALLMENT_TENORS` in the program. One month is a plain borrow. */
+export const INSTALLMENT_TENORS = [3, 6, 12] as const;
 
-/** The flat fee the program adds to a loan of `amount`, rounded down like the program. */
-export const loanFee = (amount: bigint) => (amount * LOAN_FEE_BPS) / 10_000n;
+/** Every tenor the borrower can pick, in months. */
+export const TENORS = [1, ...INSTALLMENT_TENORS] as const;
+
+/** Loans of up to this many months carry no fee, as `FREE_MONTHS` in the program. */
+export const FREE_MONTHS = 3;
+
+/** Fee per month on longer loans, in basis points (1.93%), as `FEE_BPS_PER_MONTH` in the program. It is the lenders' yield. */
+export const FEE_BPS_PER_MONTH = 193n;
+
+/** The fee the program adds to a loan of `amount` over `months`, rounded down like the program. */
+export const loanFee = (amount: bigint, months: number) =>
+  months <= FREE_MONTHS ? 0n : (amount * FEE_BPS_PER_MONTH * BigInt(months)) / 10_000n;
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
