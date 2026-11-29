@@ -54,11 +54,14 @@ test("relayer rejects a repay that would spend the relayer's own tokens", () => 
 
 test("relayer pays the Plan rent of an installment loan and relays installment payments, but never spends its tokens", () => {
   const token = Keypair.generate().publicKey;
-  const plan = (payer: PublicKey) => borrowInInstallmentsIx({ payer, pseudonym, credit, merchantToken: token, amount: 18n, count: 4 });
+  const plan = (payer: PublicKey) => borrowInInstallmentsIx({ payer, pseudonym, credit, merchantToken: token, amount: 18n, count: 6 });
   assert.equal(checkRelayable(txOf(plan(server)), server), null);
   assert.equal(checkRelayable(txOf(payInstallmentIx({ payer: pseudonym, credit, payerToken: token })), server), null);
+  const payOff = (n: number) => txOf(...Array.from({ length: n }, () => payInstallmentIx({ payer: pseudonym, credit, payerToken: token })));
+  assert.equal(checkRelayable(payOff(12), server), null);
+  assert.match(checkRelayable(payOff(13), server) ?? "", /instruction count/);
   assert.match(checkRelayable(txOf(payInstallmentIx({ payer: server, credit, payerToken: token })), server) ?? "", /relayer key/);
-  assert.match(checkRelayable(txOf(borrowInInstallmentsIx({ payer: pseudonym, pseudonym, credit, merchantToken: server, amount: 18n, count: 4 })), server) ?? "", /relayer key/);
+  assert.match(checkRelayable(txOf(borrowInInstallmentsIx({ payer: pseudonym, pseudonym, credit, merchantToken: server, amount: 18n, count: 6 })), server) ?? "", /relayer key/);
 });
 
 test("relayer pays for the token account a borrow sends cash into, and no other", () => {

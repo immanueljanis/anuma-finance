@@ -7,6 +7,7 @@ import bs58 from "bs58";
 import { be32, fromBe32 } from "../zk/encoding.ts";
 import {
   ACCOUNT_SIZE,
+  INSTALLMENT_TENORS,
   PROGRAM_ID,
   configPda,
   decodeConfig,
@@ -149,6 +150,9 @@ function isMusdcSend(ix: Ix, server: PublicKey, usdcMint: PublicKey | null) {
   return !ix.keys.some((k) => k.pubkey.equals(server));
 }
 
+/** Most instructions in one relayed transaction: paying off the rest of the longest plan sends one `pay_installment` per installment. */
+const MAX_RELAYED_INSTRUCTIONS = Math.max(...INSTALLMENT_TENORS);
+
 /**
  * Accepts a transaction for the relayer only when the server key is the fee payer and every
  * instruction is a compute-budget instruction, a relayable Anuma instruction, an mUSDC send from the
@@ -160,7 +164,7 @@ function isMusdcSend(ix: Ix, server: PublicKey, usdcMint: PublicKey | null) {
  */
 export function checkRelayable(tx: Transaction, server: PublicKey, usdcMint: PublicKey | null = null): string | null {
   if (!tx.feePayer?.equals(server)) return "fee payer must be the relayer";
-  if (tx.instructions.length === 0 || tx.instructions.length > 4) return "unexpected instruction count";
+  if (tx.instructions.length === 0 || tx.instructions.length > MAX_RELAYED_INSTRUCTIONS) return "unexpected instruction count";
   const targets = tx.instructions.flatMap((ix) => {
     if (isMusdcSend(ix, server, usdcMint)) return [ix.keys[2].pubkey];
     if (!ix.programId.equals(PROGRAM_ID)) return [];
