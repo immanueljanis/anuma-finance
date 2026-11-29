@@ -17,6 +17,16 @@ pub const SCOPE_BYTES: [u8; 32] = right_pad(b"anuma-credit-v1");
 /// Most installments one loan can be split into ("pay in 4").
 pub const MAX_INSTALLMENTS: u8 = 4;
 
+/// Flat fee on every loan, in basis points (3%), whatever the plan. It is added to the debt and
+/// paid back into the vault, so it is the lenders' yield. Flat pricing is this version's scope;
+/// pricing by tier or tenor comes later.
+pub const LOAN_FEE_BPS: u64 = 300;
+
+/// The flat fee on `amount`, rounded down to the token's smallest unit.
+pub fn loan_fee(amount: u64) -> Result<u64> {
+    Ok(amount.checked_mul(LOAN_FEE_BPS).ok_or(AnumaError::MathOverflow)? / 10_000)
+}
+
 /// Raises the limit by 50%, capped at the maximum unsecured limit, and counts one more on-time
 /// repayment. Shared by a full repayment and the last installment of a plan.
 fn reward_on_time(credit: &mut Credit, max_unsecured_limit: u64) -> Result<()> {
@@ -154,7 +164,7 @@ pub mod anuma {
     }
 
     /// Pays a merchant from the vault on behalf of the pseudonym (buy now, pay later). One open loan
-    /// at a time, up to the current limit.
+    /// at a time, up to the current limit. The debt is the amount plus the flat loan fee.
     pub fn borrow(ctx: Context<Borrow>, amount: u64) -> Result<()> {
         let credit = &mut ctx.accounts.credit;
         require!(!credit.defaulted, AnumaError::Defaulted);
@@ -163,7 +173,8 @@ pub mod anuma {
         require!(amount <= credit.limit, AnumaError::OverLimit);
 
         let now = Clock::get()?.unix_timestamp;
-        credit.debt = amount;
+        let fee = loan_fee(amount)?;
+        credit.debt = amount.checked_add(fee).ok_or(AnumaError::MathOverflow)?;
         credit.due_ts = now.checked_add(ctx.accounts.config.loan_term_secs).ok_or(AnumaError::MathOverflow)?;
 
         let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
@@ -179,7 +190,7 @@ pub mod anuma {
             ),
             amount,
         )?;
-        emit!(Borrowed { credit: credit.key(), amount, due_ts: credit.due_ts });
+        emit!(Borrowed { credit: credit.key(), amount, fee, due_ts: credit.due_ts });
         Ok(())
     }
 
@@ -214,10 +225,10 @@ pub mod anuma {
         Ok(())
     }
 
-    /// Pays a merchant from the vault and splits the loan into `count` installments (2 to 4), one
-    /// every loan term. The first is due one term from now; `due_ts` always holds the next
-    /// installment, so `mark_default` fires when any installment is missed past grace. The relayer
-    /// pays the Plan account's rent the first time; later plans of the same line reuse it.
+    /// Pays a merchant from the vault and splits the loan, plus the flat loan fee, into `count`
+    /// installments (2 to 4), one every loan term. The first is due one term from now; `due_ts`
+    /// always holds the next installment, so `mark_default` fires when any installment is missed past
+    /// grace. The relayer pays the Plan account's rent the first time; later plans reuse it.
     pub fn borrow_in_installments(ctx: Context<BorrowInInstallments>, amount: u64, count: u8) -> Result<()> {
         require!((2..=MAX_INSTALLMENTS).contains(&count), AnumaError::BadInstallments);
         let credit = &mut ctx.accounts.credit;
@@ -228,12 +239,13 @@ pub mod anuma {
 
         let term = ctx.accounts.config.loan_term_secs;
         let now = Clock::get()?.unix_timestamp;
-        credit.debt = amount;
+        let fee = loan_fee(amount)?;
+        credit.debt = amount.checked_add(fee).ok_or(AnumaError::MathOverflow)?;
         credit.due_ts = now.checked_add(term).ok_or(AnumaError::MathOverflow)?;
 
         let plan = &mut ctx.accounts.plan;
         plan.credit = credit.key();
-        plan.installment = amount / u64::from(count);
+        plan.installment = credit.debt / u64::from(count);
         plan.count = count;
         plan.remaining = count;
         plan.period_secs = term;
@@ -254,7 +266,7 @@ pub mod anuma {
             ),
             amount,
         )?;
-        emit!(Borrowed { credit: credit.key(), amount, due_ts: credit.due_ts });
+        emit!(Borrowed { credit: credit.key(), amount, fee, due_ts: credit.due_ts });
         emit!(InstallmentsPlanned { credit: credit.key(), count, installment: plan.installment, period_secs: term });
         Ok(())
     }
@@ -552,6 +564,7 @@ pub struct CreditOpened {
 pub struct Borrowed {
     pub credit: Pubkey,
     pub amount: u64,
+    pub fee: u64,
     pub due_ts: i64,
 }
 
