@@ -18,15 +18,16 @@ On `/app` (My ID):
 2. Type an ID number, press **Get my Anuma ID**, and point at the four steps as they tick: *sign in privately, verify my ID once, a private check in my browser, and my Anuma ID is created on a new private wallet. Anuma pays the fee.*
 3. Point at the card. *Anuma ID. Verified, unnamed. Tier 1, 25 mUSDC. Nobody, not even Anuma, can tell which verified person holds it.*
 
-## 0:45 to 1:15 · Pay later at a store
+## 0:45 to 1:15 · Pay in 4 at a store
 
 1. On `/merchant`, pick the side-event ticket and create the invoice; copy the link.
-2. On `/app`, Use your credit, Pay later: press Paste, then **Pay 18.00 mUSDC**.
-3. The store window turns to Paid. *The store was paid in full, up front, from the lender pool, and has never heard of Anuma.*
+2. On `/app`, Use your credit, Pay later: press Paste. Point at **Choose your plan**: *Pay in 4, no interest, 4.50 every term; or pay in full later.* Keep Pay in 4 and press **Pay 18.00 mUSDC in 4**.
+3. The store window turns to Paid. *The store was paid in full, up front, from the lender pool, and has never heard of Anuma. I pay the pool back in four parts.*
 
 ## 1:15 to 1:35 · Pay back, move up a tier
 
-Press **Repay 18.00 mUSDC**. *Paid from my private wallet, so my main wallet never appears.* Point at the tier ladder: *Tier 2, 37.50.*
+1. Press **Pay installment 1 · 4.50 mUSDC**: the first circle turns to Paid. *The program keeps the schedule; miss an installment and the ID can be marked defaulted.*
+2. Press **Pay off the rest · 13.50 mUSDC**. *Every installment on time, so the ID moves up:* point at the tier ladder, *Tier 2, 37.50.*
 
 ## 1:35 to 1:55 · Get cash
 
