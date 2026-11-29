@@ -1,54 +1,68 @@
 # Demo video script (under 3 minutes)
 
-Record the real product on devnet, no slides. Two browser windows side by side: `/app` (My ID, left) and `/merchant` (Store, right). Keep `/pool` in a third tab. The burner wallet needs no extension and no SOL; Phantom on devnet also works.
+One take of the real product on Solana devnet, no slides. The structure follows what winning Colosseum projects submit and what Colosseum asks of a demo: show **how** the product works, the **Solana logic** behind it, and one clear **"aha" moment**, with a short why up front. Narrative beats polish.
 
-Every beat below makes one of three facts visible: **you get an anonymous credit identity**, **it unlocks credit with no collateral**, **it is safe for lenders**.
+Every segment makes one of three facts visible: **you get an anonymous credit identity**, **it unlocks credit with no collateral**, **it is safe for lenders**.
 
-## 0:00 to 0:15 · The problem
+## Setup (10 minutes before recording)
 
-Landing page hero, then scroll to the comparison table.
+- Window A: https://anuma-finance.vercel.app/app (My ID). Window B, side by side: `/merchant` (Store). Tab C in window A: the landing page `/`.
+- Burner wallet (no extension, no SOL), or Phantom on devnet.
+- Do one full rehearsal in the same browser first: it warms the proof files, so the private check takes under a second. Then reload window A for a fresh wallet.
+- New ID number per take (any 6 to 20 letters or digits, for example `P48213907`).
+- 1080p, browser zoom 100 to 110%, bookmarks bar hidden, notifications off, light theme.
+- Loom with screen + camera bubble (a face helps "founder communication"). Pause Loom between segments if a transaction is slow; trim waits after.
 
-> On chain, credit needs collateral, because a wallet has no reputation. Off chain, credit needs your name and your data. Anuma gives you credit without your name.
+## 0:00 to 0:15 · Hook (landing page)
 
-## 0:15 to 0:45 · One button: get an Anuma ID
+> I'm [name], and this is Anuma: credit without your name. Verify once, then pay later or get cash on Solana, with no collateral, and nobody, not even us, knows which person you are.
 
-On `/app` (My ID):
+## 0:15 to 0:30 · The problem (scroll to the comparison table)
+
+> On chain, a wallet has no reputation, so every loan needs collateral, and a defaulter just opens a new wallet. Paylater apps lend without collateral, but they take your ID and every purchase you make.
+
+## 0:30 to 1:00 · Aha 1: one button creates an Anuma ID (window A)
 
 1. Connect the wallet. *My main wallet only signs me in.*
-2. Type an ID number, press **Get my Anuma ID**, and point at the four steps as they tick: *sign in privately, verify my ID once, a private check in my browser, and my Anuma ID is created on a new private wallet. Anuma pays the fee.*
-3. Point at the card. *Anuma ID. Verified, unnamed. Tier 1, 25 mUSDC. Nobody, not even Anuma, can tell which verified person holds it.*
+2. Type the ID number, press **Get my Anuma ID**, and point at the four steps as they tick.
+   > I verify once. My browser makes a zero-knowledge proof that I'm a verified person, without saying which one, and the Anuma program checks it on Solana in one transaction. A relayer pays the fee, so my new private wallet needs no SOL.
+3. Point at the card. *Anuma ID: verified, unnamed, Tier 1, 25 mUSDC.*
 
-## 0:45 to 1:15 · Pay in 4 at a store
+## 1:00 to 1:40 · Aha 2: pay in 4 at a store (windows B and A)
 
-1. On `/merchant`, pick the side-event ticket and create the invoice; copy the link.
-2. On `/app`, Use your credit, Pay later: press Paste. Point at **Choose your plan**: *Pay in 4, no interest, 4.50 every term; or pay in full later.* Keep Pay in 4 and press **Pay 18.00 mUSDC in 4**.
-3. The store window turns to Paid. *The store was paid in full, up front, from the lender pool, and has never heard of Anuma. I pay the pool back in four parts.*
+1. Window B: pick the side-event ticket, create the invoice, copy the link.
+2. Window A, **Pay later**: press Paste. Point at **Choose your plan**. Keep **Pay in 4** and press **Pay 18.00 mUSDC in 4**.
+   > The store gets paid in full, up front, from the lender pool. It's a normal Solana Pay invoice, so the store needs no integration.
+3. Window B turns to **Paid**.
+4. Window A: **Pay installment 1**, then **Pay off the rest**. Point at the tier ladder.
+   > The schedule lives on chain. Every installment on time, so my ID moves up to Tier 2.
 
-## 1:15 to 1:35 · Pay back, move up a tier
+## 1:40 to 1:50 · Get cash (window A, no transaction)
 
-1. Press **Pay installment 1 · 4.50 mUSDC**: the first circle turns to Paid. *The program keeps the schedule; miss an installment and the ID can be marked defaulted.*
-2. Press **Pay off the rest · 13.50 mUSDC**. *Every installment on time, so the ID moves up:* point at the tier ladder, *Tier 2, 37.50.*
+Click the **Get cash** tab and point at **Pay back in 4**.
+> The same ID gives me cash, to any wallet I choose, in full or in four.
 
-## 1:35 to 1:55 · Get cash
+## 1:50 to 2:10 · Aha 3: one person, one ID (window A)
 
-Use your credit, **Get cash**: 10 mUSDC, Send to empty (my private wallet) or any address. *Financing with no collateral, on the same ID and the same rules.* Repay it: *Tier 3.*
+Scroll to **Safety checks** and press **Try a second Anuma ID from a new wallet**.
+> A brand-new wallet, a valid proof, and the program still refuses: same person, same nullifier. And a default stays with the person, so a new wallet is no escape.
 
-## 1:55 to 2:20 · Share my ID
+## 2:10 to 2:30 · What a lender sees
 
-Press **Share my ID**; the public page opens. *This is what a lender or a store sees: a verified person, tier 3, two on-time repayments, good standing. Never the name, the ID number or the main wallet. Apps can read the same record as JSON.*
+Press **Share my ID**; the public page opens.
+> This is what a lender or a store sees: a verified person, name unknown, Tier 2, a clean repayment record. Never the name, the ID number or the main wallet. Apps read the same record as JSON.
 
-## 2:20 to 2:45 · Safety checks
+## 2:30 to 2:50 · Proof it is on Solana
 
-1. Back on `/app`, Safety checks: **Try a second Anuma ID from a new wallet**. Refused. *A brand-new wallet, a valid proof, and still refused: one person, one ID.*
-2. Switch to `/pool` (Lend): point at a Defaulted ID. *A default stays with the person. A new wallet does not reset it.*
+Back on window A, in **Activity**, open the Pay in 4 transaction in Solana Explorer (devnet).
+> Everything you saw is a real transaction on Solana devnet, against our open-source Anchor program. The program ID and the source are in the README.
 
-## 2:45 to 3:00 · Close
+## 2:50 to 3:00 · Close (landing page)
 
-> Anuma: your reputation, not your identity. One anonymous credit identity on Solana, checked on chain with a zero-knowledge proof, built during this hackathon.
+> Anuma: your reputation, not your identity. Next: licensed KYC providers, a merchant fee for lenders, and mainnet. Try it at anuma-finance.vercel.app.
 
-## Before recording
+## After recording
 
-- Do one full rehearsal in the same browser: it warms the proof files, so the private check takes under a second.
-- Use a new ID number and a new wallet for every take (reload the page for a new burner wallet).
-- Close other tabs, 100% zoom, light theme, notifications off.
-- Do not wait for a default live (2.5 minutes); `/pool` already shows defaulted IDs from earlier tests.
+- Keep it under 3:00: trim waits and pauses, do not speed up the narration.
+- Upload to Loom (public link) or YouTube (unlisted). Open the link in a private window to check it plays without a login.
+- Paste the link in the Dev3pack form under Links & video.
