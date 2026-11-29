@@ -34,6 +34,7 @@ export function CreditApp() {
           <ul aria-label="Credit terms" className="flex flex-wrap gap-2 text-caption text-ink-2">
             {[
               `No collateral`,
+              `Flat 3% fee per loan`,
               `Tier 1 starts at ${whole(group.startLimit)} mUSDC`,
               `Up to ${whole(group.maxUnsecuredLimit)} mUSDC`,
               `${formatSeconds(Number(group.loanTermSecs))} demo term`,

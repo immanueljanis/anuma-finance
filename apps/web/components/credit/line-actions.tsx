@@ -4,6 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { ArrowUpRight, Banknote, Check, ClipboardPaste, ReceiptText, RotateCcw, ShoppingBag, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { loanFee } from "@/lib/anuma/program";
 import { parseUnits, type TransferRequest } from "@/lib/solana-pay";
 import { USDC_DECIMALS, formatSeconds, formatUsdc, shortKey } from "@/lib/format";
 import { Button, Field, Notice, Panel, inputClass } from "../ui";
@@ -34,7 +35,8 @@ function Step({ n, amount, note, state }: { n: number; amount: bigint; note: str
 
 /**
  * Pay back in 4 or in one payment, each with its schedule, so the borrower sees every amount and date
- * before taking the loan. `titles` names the two plans for a store payment or for cash.
+ * before taking the loan. The amounts include the flat loan fee and split exactly as the program
+ * splits the debt. `titles` names the two plans for a store payment or for cash.
  */
 function PlanChooser({
   amount,
@@ -52,15 +54,22 @@ function PlanChooser({
   titles?: [string, string];
 }) {
   const term = formatSeconds(termSecs);
+  const fee = loanFee(amount);
+  const total = amount + fee;
   const plans = [
     { count: 4, title: titles[0] },
     { count: 1, title: titles[1] },
   ];
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-col gap-3">
-      <p className="text-small font-medium text-ink">{label}</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="text-small font-medium text-ink">{label}</p>
+        <p className="text-caption text-muted tabular">
+          You pay back {formatUsdc(total)} mUSDC: {formatUsdc(amount)} + {formatUsdc(fee)} flat 3% fee to lenders
+        </p>
+      </div>
       {plans.map((plan) => {
-        const parts = splitInstallments(amount, plan.count);
+        const parts = splitInstallments(total, plan.count);
         const checked = value === plan.count;
         return (
           <button
@@ -74,7 +83,7 @@ function PlanChooser({
             <span className="flex items-center justify-between gap-3">
               <span className="font-semibold text-ink">{plan.title}</span>
               <span className="flex items-center gap-2 text-caption text-muted">
-                No interest
+                Flat 3% fee
                 <span
                   aria-hidden
                   className={`flex size-5 items-center justify-center rounded-full ${checked ? "bg-primary text-on-primary" : "ring-1 ring-line-strong"}`}

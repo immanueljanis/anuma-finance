@@ -275,7 +275,7 @@ export function PoolApp() {
         </Panel>
 
         <aside className="flex min-w-0 flex-col gap-6">
-          <Panel title="Add liquidity" description="Deposits fund every pay-later and cash loan in the pool.">
+          <Panel title="Add liquidity" description="Deposits fund every pay-later and cash loan, and earn the flat 3% fee on each one.">
             {data ? <Deposit usdcMint={data.usdcMint} onDone={reload} /> : <Skeleton className="h-24 w-full" />}
           </Panel>
           <Panel title="Why anonymous IDs are safe to fund">
@@ -284,6 +284,7 @@ export function PoolApp() {
                 "Every Anuma ID needs a zero-knowledge proof of a verified person, checked on chain.",
                 "One person holds one ID, ever. A defaulter cannot return with a new wallet.",
                 "Limits start at Tier 1 and grow only with on-time repayments.",
+                "Every loan pays a flat 3% fee into the pool. In this version pricing is flat; risk-based pricing comes next.",
                 `Anyone can flag a default here once ${data ? formatSeconds(Number(data.graceSecs)) : "the"} of grace has passed.`,
               ].map((point) => (
                 <li key={point} className="flex gap-3">
