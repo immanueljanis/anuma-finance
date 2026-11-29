@@ -26,7 +26,9 @@ const built: Record<string, TransactionInstruction> = {
   open_credit: program.openCreditIx({ payer: key(), pseudonym: key(), proofA: zeros(64), proofB: zeros(128), proofC: zeros(64), root: zeros(32), nullifier: zeros(32) }),
   deposit: program.depositIx({ lender: key(), lenderToken: key(), amount: 1n }),
   borrow: program.borrowIx({ pseudonym: key(), credit: key(), merchantToken: key(), amount: 1n }),
+  borrow_in_installments: program.borrowInInstallmentsIx({ payer: key(), pseudonym: key(), credit: key(), merchantToken: key(), amount: 4n, count: 4 }),
   repay: program.repayIx({ payer: key(), credit: key(), payerToken: key(), amount: 1n }),
+  pay_installment: program.payInstallmentIx({ payer: key(), credit: key(), payerToken: key() }),
   mark_default: program.markDefaultIx({ credit: key() }),
 };
 

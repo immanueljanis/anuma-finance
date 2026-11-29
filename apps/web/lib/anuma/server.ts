@@ -106,9 +106,11 @@ export async function syncRoot(conn: Connection): Promise<{ root: string; member
 }
 
 const hexOf = (name: string) => Buffer.from(discriminator("global", name)).toString("hex");
-const RELAYABLE = new Set(["open_credit", "deposit", "borrow", "repay", "mark_default"].map(hexOf));
-const OPEN_CREDIT = hexOf("open_credit");
+const RELAYABLE = new Set(["open_credit", "deposit", "borrow", "borrow_in_installments", "repay", "pay_installment", "mark_default"].map(hexOf));
 const BORROW = hexOf("borrow");
+
+/** Instructions whose first account is a rent payer the relayer may fill: a new line and a new Plan. */
+const RENT_AT_FIRST = new Set([hexOf("open_credit"), hexOf("borrow_in_installments")]);
 
 /** Position of the receiving token account in `borrowIx`. */
 const BORROW_TARGET = 4;
@@ -132,8 +134,9 @@ function fundsBorrowTarget(ix: Transaction["instructions"][number], borrowTarget
  * Accepts a transaction for the relayer only when the server key is the fee payer, every
  * instruction is a compute-budget instruction, a relayable Anuma instruction or the creation of a
  * borrow's receiving token account, and the server key signs nothing else except as rent payer of
- * `open_credit` or that account. The server signature covers the whole message, so without the last
- * rule a caller could make the server authorize a token transfer.
+ * `open_credit`, of `borrow_in_installments` (the Plan) or of that account. The server signature
+ * covers the whole message, so without the last rule a caller could make the server authorize a
+ * token transfer.
  */
 export function checkRelayable(tx: Transaction, server: PublicKey): string | null {
   if (!tx.feePayer?.equals(server)) return "fee payer must be the relayer";
@@ -150,8 +153,8 @@ export function checkRelayable(tx: Transaction, server: PublicKey): string | nul
     if (!ix.programId.equals(PROGRAM_ID)) return `program ${ix.programId.toBase58()} is not allowed`;
     const disc = Buffer.from(ix.data.subarray(0, 8)).toString("hex");
     if (!RELAYABLE.has(disc)) return "instruction is not relayable";
-    const misuse = ix.keys.some((k, i) => k.pubkey.equals(server) && !(disc === OPEN_CREDIT && i === 0));
-    if (misuse) return "relayer key may only pay fees and open_credit rent";
+    const misuse = ix.keys.some((k, i) => k.pubkey.equals(server) && !(RENT_AT_FIRST.has(disc) && i === 0));
+    if (misuse) return "relayer key may only pay fees and rent for a new line or plan";
   }
   return null;
 }

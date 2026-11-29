@@ -3,13 +3,17 @@ import { test } from "node:test";
 import { Keypair } from "@solana/web3.js";
 import {
   ACCOUNT_SIZE,
+  borrowInInstallmentsIx,
   creditPda,
   decodeConfig,
   decodeCredit,
   decodePerson,
+  decodePlan,
   discriminator,
   latestRoot,
   openCreditIx,
+  payInstallmentIx,
+  planPda,
 } from "./program.ts";
 
 const filled = (n: number, byte: number) => new Uint8Array(n).fill(byte);
@@ -90,6 +94,32 @@ test("Person and Credit decode with the program's field order", () => {
   assert.equal(credit.dueTs, 1_700_000_000n);
   assert.equal(credit.repaidCount, 1);
   assert.equal(credit.defaulted, true);
+});
+
+test("Plan decodes with the program's field order and installment instructions encode their arguments", () => {
+  const plan = decodePlan(account("Plan", filled(32, 1), le(8, 4_500_000n), Uint8Array.of(4), Uint8Array.of(3), le(8, 120n), le(8, 1_700_000_120n), Uint8Array.of(0), Uint8Array.of(252)));
+  assert.equal(plan.size, ACCOUNT_SIZE.Plan);
+  assert.equal(plan.installment, 4_500_000n);
+  assert.equal(plan.count, 4);
+  assert.equal(plan.remaining, 3);
+  assert.equal(plan.nextDueTs, 1_700_000_120n);
+  assert.equal(plan.late, false);
+
+  const credit = Keypair.generate().publicKey;
+  const borrow = borrowInInstallmentsIx({
+    payer: Keypair.generate().publicKey,
+    pseudonym: Keypair.generate().publicKey,
+    credit,
+    merchantToken: Keypair.generate().publicKey,
+    amount: 18_000_000n,
+    count: 4,
+  });
+  assert.equal(borrow.data.length, 8 + 8 + 1);
+  assert.equal(borrow.data[16], 4);
+  assert.equal(borrow.keys[4].pubkey.toBase58(), planPda(credit).toBase58());
+  const pay = payInstallmentIx({ payer: Keypair.generate().publicKey, credit, payerToken: Keypair.generate().publicKey });
+  assert.equal(pay.data.length, 8);
+  assert.equal(pay.keys[3].pubkey.toBase58(), planPda(credit).toBase58());
 });
 
 test("decoders reject an account of another type", () => {

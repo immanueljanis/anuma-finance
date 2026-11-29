@@ -9,7 +9,7 @@ import {
 } from "@solana/spl-token";
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { fromBe32 } from "../zk/encoding.ts";
-import { borrowIx, depositIx, markDefaultIx, openCreditIx, repayIx } from "./program.ts";
+import { borrowInInstallmentsIx, borrowIx, depositIx, markDefaultIx, openCreditIx, payInstallmentIx, repayIx } from "./program.ts";
 import { checkRelayable, groupRoot, normalizeIdNumber, personIdFor } from "./server.ts";
 
 const server = Keypair.generate().publicKey;
@@ -48,6 +48,15 @@ test("relayer accepts a lender deposit but never one that spends the relayer's t
 test("relayer rejects a repay that would spend the relayer's own tokens", () => {
   const tx = txOf(repayIx({ payer: server, credit, payerToken: Keypair.generate().publicKey, amount: 1n }));
   assert.match(checkRelayable(tx, server) ?? "", /relayer key/);
+});
+
+test("relayer pays the Plan rent of an installment loan and relays installment payments, but never spends its tokens", () => {
+  const token = Keypair.generate().publicKey;
+  const plan = (payer: PublicKey) => borrowInInstallmentsIx({ payer, pseudonym, credit, merchantToken: token, amount: 18n, count: 4 });
+  assert.equal(checkRelayable(txOf(plan(server)), server), null);
+  assert.equal(checkRelayable(txOf(payInstallmentIx({ payer: pseudonym, credit, payerToken: token })), server), null);
+  assert.match(checkRelayable(txOf(payInstallmentIx({ payer: server, credit, payerToken: token })), server) ?? "", /relayer key/);
+  assert.match(checkRelayable(txOf(borrowInInstallmentsIx({ payer: pseudonym, pseudonym, credit, merchantToken: server, amount: 18n, count: 4 })), server) ?? "", /relayer key/);
 });
 
 test("relayer pays for the token account a borrow sends cash into, and no other", () => {

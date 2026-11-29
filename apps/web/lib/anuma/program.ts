@@ -148,6 +148,46 @@ export function repayIx(p: { payer: PublicKey; credit: PublicKey; payerToken: Pu
   );
 }
 
+/** The installment Plan of a Credit account: one per line, reused by every plan. */
+export const planPda = (credit: PublicKey) => PublicKey.findProgramAddressSync([utf8("plan"), credit.toBytes()], PROGRAM_ID)[0];
+
+/**
+ * Pays a merchant from the vault and splits the loan into `count` installments (2 to 4). The
+ * relayer `payer` pays the Plan's rent the first time. `references` ride along as for `borrowIx`.
+ */
+export function borrowInInstallmentsIx(p: {
+  payer: PublicKey;
+  pseudonym: PublicKey;
+  credit: PublicKey;
+  merchantToken: PublicKey;
+  amount: bigint;
+  count: number;
+  references?: PublicKey[];
+}) {
+  return ix(
+    "borrow_in_installments",
+    [
+      w(p.payer, true),
+      r(p.pseudonym, true),
+      r(configPda()),
+      w(p.credit),
+      w(planPda(p.credit)),
+      w(vaultPda()),
+      w(p.merchantToken),
+      r(TOKEN_PROGRAM_ID),
+      r(SystemProgram.programId),
+      ...(p.references ?? []).map((reference) => r(reference)),
+    ],
+    u64(p.amount),
+    Uint8Array.of(p.count),
+  );
+}
+
+/** Pays the next installment of the line's open plan from `payerToken`. */
+export function payInstallmentIx(p: { payer: PublicKey; credit: PublicKey; payerToken: PublicKey }) {
+  return ix("pay_installment", [r(p.payer, true), r(configPda()), w(p.credit), w(planPda(p.credit)), w(vaultPda()), w(p.payerToken), r(TOKEN_PROGRAM_ID)]);
+}
+
 export function markDefaultIx(p: { credit: PublicKey }) {
   return ix("mark_default", [r(configPda()), w(p.credit)]);
 }
@@ -247,5 +287,23 @@ export function decodeCredit(data: Buffer) {
   };
 }
 
+export type PlanAccount = ReturnType<typeof decodePlan>;
+
+export function decodePlan(data: Buffer) {
+  expectAccount(data, "Plan");
+  const rd = new Reader(data);
+  return {
+    credit: rd.pubkey(),
+    installment: rd.u64(),
+    count: rd.u8(),
+    remaining: rd.u8(),
+    periodSecs: rd.i64(),
+    nextDueTs: rd.i64(),
+    late: rd.u8() === 1,
+    bump: rd.u8(),
+    size: rd.end(),
+  };
+}
+
 /** Account sizes including the discriminator, as `8 + INIT_SPACE` in the program. */
-export const ACCOUNT_SIZE = { Config: 430, Person: 77, Credit: 100 } as const;
+export const ACCOUNT_SIZE = { Config: 430, Person: 77, Credit: 100, Plan: 68 } as const;
