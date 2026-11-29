@@ -13,6 +13,12 @@ export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_ANUMA_PROGRAM_ID
 
 export const ROOT_HISTORY = 8;
 
+/** Flat fee on every loan, in basis points (3%), as `LOAN_FEE_BPS` in the program. It is the lenders' yield. */
+export const LOAN_FEE_BPS = 300n;
+
+/** The flat fee the program adds to a loan of `amount`, rounded down like the program. */
+export const loanFee = (amount: bigint) => (amount * LOAN_FEE_BPS) / 10_000n;
+
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
 /** Anchor discriminator: the first 8 bytes of sha256("<namespace>:<name>"). */

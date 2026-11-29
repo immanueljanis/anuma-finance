@@ -11,6 +11,7 @@ import {
   decodePlan,
   discriminator,
   latestRoot,
+  loanFee,
   openCreditIx,
   payInstallmentIx,
   planPda,
@@ -120,6 +121,12 @@ test("Plan decodes with the program's field order and installment instructions e
   const pay = payInstallmentIx({ payer: Keypair.generate().publicKey, credit, payerToken: Keypair.generate().publicKey });
   assert.equal(pay.data.length, 8);
   assert.equal(pay.keys[3].pubkey.toBase58(), planPda(credit).toBase58());
+});
+
+test("the flat loan fee is 3%, rounded down like the program", () => {
+  assert.equal(loanFee(18_000_000n), 540_000n);
+  assert.equal(loanFee(25_000_000n), 750_000n);
+  assert.equal(loanFee(33n), 0n);
 });
 
 test("decoders reject an account of another type", () => {
