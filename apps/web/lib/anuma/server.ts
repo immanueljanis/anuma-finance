@@ -1,7 +1,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Group } from "@semaphore-protocol/group";
-import { ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, clusterApiUrl } from "@solana/web3.js";
 import bs58 from "bs58";
 import { be32, fromBe32 } from "../zk/encoding.ts";
@@ -120,40 +120,61 @@ const BORROW_TARGET = new Map([
 /** Instruction tag of the associated token program's CreateIdempotent. */
 const CREATE_IDEMPOTENT = 1;
 
+/** Instruction tag of the SPL Token program's TransferChecked. */
+const TRANSFER_CHECKED = 12;
+
+type Ix = Transaction["instructions"][number];
+
 /**
- * True when `ix` creates the token account that a `borrow` or `borrow_in_installments` in the same
- * transaction pays into, with the relayer only as rent payer. A loan can then reach a wallet that has
- * never held mUSDC. The program checks the account's mint when it lends, so an account for another
- * mint fails simulation and is never sent. Each such account needs a loan, so a verified line, which
- * bounds the rent spent.
+ * True when `ix` creates the token account that a loan (`borrow`, `borrow_in_installments`) or a
+ * private-wallet send in the same transaction pays into, with the relayer only as rent payer. Money
+ * can then reach a wallet that has never held mUSDC. The program, or TransferChecked, checks the
+ * account's mint, so an account for another mint fails simulation and is never sent.
  */
-function fundsBorrowTarget(ix: Transaction["instructions"][number], borrowTargets: PublicKey[], server: PublicKey) {
+function fundsTarget(ix: Ix, targets: PublicKey[], server: PublicKey) {
   if (ix.data.length !== 1 || ix.data[0] !== CREATE_IDEMPOTENT) return false;
   if (!ix.keys[0]?.pubkey.equals(server) || ix.keys.slice(1).some((k) => k.pubkey.equals(server))) return false;
-  return borrowTargets.some((target) => ix.keys[1]?.pubkey.equals(target));
+  return targets.some((target) => ix.keys[1]?.pubkey.equals(target));
 }
 
 /**
- * Accepts a transaction for the relayer only when the server key is the fee payer, every
- * instruction is a compute-budget instruction, a relayable Anuma instruction or the creation of a
- * borrow's receiving token account, and the server key signs nothing else except as rent payer of
- * `open_credit`, of `borrow_in_installments` (the Plan) or of that account. The server signature
- * covers the whole message, so without the last rule a caller could make the server authorize a
- * token transfer.
+ * True when `ix` is a plain mUSDC TransferChecked signed by the owner of the source account, with
+ * the relayer nowhere in it. This lets a private wallet, which holds no SOL, send its mUSDC anywhere
+ * while the relayer only pays the fee; the relayer's own tokens can never move.
  */
-export function checkRelayable(tx: Transaction, server: PublicKey): string | null {
+function isMusdcSend(ix: Ix, server: PublicKey, usdcMint: PublicKey | null) {
+  if (!usdcMint || !ix.programId.equals(TOKEN_PROGRAM_ID)) return false;
+  if (ix.data.length !== 10 || ix.data[0] !== TRANSFER_CHECKED || ix.keys.length !== 4) return false;
+  if (!ix.keys[1].pubkey.equals(usdcMint) || !ix.keys[3].isSigner) return false;
+  return !ix.keys.some((k) => k.pubkey.equals(server));
+}
+
+/**
+ * Accepts a transaction for the relayer only when the server key is the fee payer and every
+ * instruction is a compute-budget instruction, a relayable Anuma instruction, an mUSDC send from the
+ * signer's own account, or the creation of the token account a loan or a send pays into. The server
+ * key signs nothing else except as rent payer of `open_credit`, of `borrow_in_installments` (the
+ * Plan) or of that token account. The server signature covers the whole message, so without the
+ * last rule a caller could make the server authorize a token transfer. `usdcMint` is null when the
+ * caller does not know it, and then no send is accepted.
+ */
+export function checkRelayable(tx: Transaction, server: PublicKey, usdcMint: PublicKey | null = null): string | null {
   if (!tx.feePayer?.equals(server)) return "fee payer must be the relayer";
   if (tx.instructions.length === 0 || tx.instructions.length > 4) return "unexpected instruction count";
-  const borrowTargets = tx.instructions
-    .filter((ix) => ix.programId.equals(PROGRAM_ID))
-    .flatMap((ix) => {
-      const at = BORROW_TARGET.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
-      return at !== undefined && ix.keys[at] ? [ix.keys[at].pubkey] : [];
-    });
+  const targets = tx.instructions.flatMap((ix) => {
+    if (isMusdcSend(ix, server, usdcMint)) return [ix.keys[2].pubkey];
+    if (!ix.programId.equals(PROGRAM_ID)) return [];
+    const at = BORROW_TARGET.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
+    return at !== undefined && ix.keys[at] ? [ix.keys[at].pubkey] : [];
+  });
   for (const ix of tx.instructions) {
     if (ix.programId.equals(ComputeBudgetProgram.programId)) continue;
     if (ix.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID)) {
-      if (!fundsBorrowTarget(ix, borrowTargets, server)) return "the relayer only creates the token account a borrow pays into";
+      if (!fundsTarget(ix, targets, server)) return "the relayer only creates the token account a borrow pays into";
+      continue;
+    }
+    if (ix.programId.equals(TOKEN_PROGRAM_ID)) {
+      if (!isMusdcSend(ix, server, usdcMint)) return "the relayer only relays an mUSDC send signed by its owner";
       continue;
     }
     if (!ix.programId.equals(PROGRAM_ID)) return `program ${ix.programId.toBase58()} is not allowed`;
@@ -163,6 +184,14 @@ export function checkRelayable(tx: Transaction, server: PublicKey): string | nul
     if (misuse) return "relayer key may only pay fees and rent for a new line or plan";
   }
   return null;
+}
+
+let usdcMintCache: PublicKey | null = null;
+
+/** The mUSDC mint from the program config. It never changes, so it is read once per server instance. */
+async function usdcMintOf(conn: Connection): Promise<PublicKey | null> {
+  usdcMintCache ??= (await fetchConfig(conn))?.usdcMint ?? null;
+  return usdcMintCache;
 }
 
 /** Why the relayer refused a transaction, with the status code the HTTP route returns. */
@@ -182,7 +211,7 @@ export class RelayError extends Error {
  */
 export async function relayTransaction(conn: Connection, tx: Transaction): Promise<{ signature: string; unitsConsumed?: number }> {
   const relayer = serverKeypair();
-  const rejection = checkRelayable(tx, relayer.publicKey);
+  const rejection = checkRelayable(tx, relayer.publicKey, await usdcMintOf(conn));
   if (rejection) throw new RelayError(400, rejection);
 
   tx.partialSign(relayer);

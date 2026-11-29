@@ -5,6 +5,8 @@ import { Identity } from "@semaphore-protocol/identity";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
   createAssociatedTokenAccountInstruction,
+  createTransferCheckedInstruction,
+  createTransferInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
@@ -75,6 +77,25 @@ test("relayer pays for the token account a borrow sends cash into, and no other"
   const cashIn4 = borrowInInstallmentsIx({ payer: server, pseudonym, credit, merchantToken: target, amount: 4n, count: 4 });
   assert.equal(checkRelayable(txOf(create(server, target), cashIn4), server), null);
   assert.match(checkRelayable(txOf(create(server, Keypair.generate().publicKey), cashIn4), server) ?? "", /borrow pays into/);
+});
+
+test("relayer pays the fee for an mUSDC send signed by its owner, and nothing else from the token program", () => {
+  const mint = Keypair.generate().publicKey;
+  const owner = Keypair.generate().publicKey;
+  const source = getAssociatedTokenAddressSync(mint, owner, true);
+  const recipient = Keypair.generate().publicKey;
+  const target = getAssociatedTokenAddressSync(mint, recipient, true);
+  const send = createTransferCheckedInstruction(source, mint, target, owner, 5_000_000n, 6);
+  const create = createAssociatedTokenAccountIdempotentInstruction(server, target, recipient, mint);
+
+  assert.equal(checkRelayable(txOf(send), server, mint), null);
+  assert.equal(checkRelayable(txOf(create, send), server, mint), null);
+  assert.match(checkRelayable(txOf(send), server) ?? "", /mUSDC send/);
+  assert.match(checkRelayable(txOf(createTransferCheckedInstruction(source, Keypair.generate().publicKey, target, owner, 1n, 6)), server, mint) ?? "", /mUSDC send/);
+  const fromRelayer = getAssociatedTokenAddressSync(mint, server, true);
+  assert.match(checkRelayable(txOf(createTransferCheckedInstruction(fromRelayer, mint, target, server, 1n, 6)), server, mint) ?? "", /mUSDC send/);
+  assert.match(checkRelayable(txOf(createTransferInstruction(source, target, owner, 1n)), server, mint) ?? "", /mUSDC send/);
+  assert.match(checkRelayable(txOf(createAssociatedTokenAccountIdempotentInstruction(server, Keypair.generate().publicKey, recipient, mint), send), server, mint) ?? "", /borrow pays into/);
 });
 
 test("relayer rejects other programs, a foreign fee payer and non-relayable instructions", () => {
