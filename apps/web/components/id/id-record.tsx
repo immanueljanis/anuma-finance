@@ -1,20 +1,34 @@
 "use client";
 
-import { ArrowRight, EyeOff, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, EyeOff, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { IdRecord } from "@/app/api/id/[address]/route";
 import { ApiError, getJson } from "@/lib/anuma/browser";
-import { formatUsdc, shortKey } from "@/lib/format";
+import { formatUsdc } from "@/lib/format";
 import { SYMBOL_PATH } from "../mark";
 import { Address, Notice, Panel, Pill, Skeleton, type Tone } from "../ui";
 
 const TONE: Record<IdRecord["status"], Tone> = { ready: "positive", open: "info", overdue: "warn", "past-grace": "danger", defaulted: "danger" };
 
+const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
+
+/** The record in plain sentences: what a lender or store can conclude before offering credit. */
+function readingOf(r: IdRecord): string[] {
+  const lines = ["A real, verified person stands behind this ID."];
+  lines.push(r.repaidCount === 0 ? "They have not paid back a loan yet." : `They have paid back on time ${times(r.repaidCount)}.`);
+  if (r.defaulted) lines.push("They defaulted on a loan, and that stays with them on every wallet.");
+  else if (r.debt !== "0") lines.push(`They have an open loan of ${formatUsdc(r.debt)} mUSDC right now.`);
+  else lines.push(`They can borrow up to ${formatUsdc(r.limit)} mUSDC today.`);
+  if (r.tier !== null && r.tier < r.tiers) lines.push(`One more on-time repayment moves this ID to Tier ${r.tier + 1}.`);
+  if (r.tier === r.tiers) lines.push("This ID has reached the top tier.");
+  return lines;
+}
+
 /**
  * The public record of one Anuma ID, read from `/api/id/[address]`, the same JSON a partner app gets.
- * It shows the tier, limit, repayment history and standing, states what it can never show, and
- * prints the request so a developer can call it.
+ * It leads with plain sentences for anyone, keeps the figures in one card, states what it can never
+ * show, and folds the developer request and JSON into a closed section.
  */
 export function IdRecordView({ address }: { address: string }) {
   const [state, setState] = useState<{ record?: IdRecord; missing?: boolean; error?: string } | null>(null);
@@ -63,22 +77,18 @@ export function IdRecordView({ address }: { address: string }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <p className="flex items-center gap-2 text-small font-medium text-muted">
-            <svg viewBox="0 0 362 187" aria-hidden className="h-3 w-auto text-ink">
-              <path fill="currentColor" d={SYMBOL_PATH} />
-            </svg>
-            Anuma ID
-          </p>
-          <h1 className="mt-2 font-mono text-2xl font-semibold tracking-tight text-ink md:text-3xl" title={r.address}>
-            {shortKey(r.address, 6, 6)}
-          </h1>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className="text-caption text-muted">Public record on Solana</span>
-          <Address value={r.address} head={4} tail={4} />
-        </div>
+      <header>
+        <p className="flex items-center gap-2 text-small font-medium text-muted">
+          <svg viewBox="0 0 362 187" aria-hidden className="h-3 w-auto text-ink">
+            <path fill="currentColor" d={SYMBOL_PATH} />
+          </svg>
+          Anuma ID
+        </p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink md:text-4xl">Credit record of a verified person</h1>
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-small text-muted">
+          ID number <Address value={r.address} head={6} tail={6} />
+          <span>· public on Solana</span>
+        </p>
       </header>
 
       <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -92,8 +102,8 @@ export function IdRecordView({ address }: { address: string }) {
               <Pill tone={TONE[r.status]}>{r.standing}</Pill>
             </div>
             <p className="mt-3 max-w-[60ch] text-small text-vault-muted">
-              This ID was created by an on-chain zero-knowledge check: its holder passed a one-time ID check, and the proof hides which person they
-              are. One person can hold one Anuma ID, so this record cannot be reset with a new wallet.
+              This person passed a one-time ID check. Nobody can tell which person they are, not this page and not Anuma. One person can hold only one
+              Anuma ID, so this record cannot be reset with a new wallet.
             </p>
             <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
               {facts.map(([term, value]) => (
@@ -105,11 +115,25 @@ export function IdRecordView({ address }: { address: string }) {
             </dl>
           </div>
 
-          <Panel title="For apps" description="Any lender or store can read this record before offering credit.">
-            <p className="font-mono text-caption text-ink-2">GET /api/id/{r.address}</p>
-            <pre className="mt-3 overflow-x-auto rounded-2xl bg-surface p-4 font-mono text-caption leading-relaxed text-ink ring-1 ring-line">
-              {JSON.stringify(r, null, 2)}
-            </pre>
+          <Panel title="What a lender can read from this">
+            <ul className="flex flex-col gap-3 text-body text-ink-2">
+              {readingOf(r).map((line) => (
+                <li key={line} className="flex gap-3">
+                  <Check aria-hidden className="mt-1 size-4 shrink-0 text-ink" />
+                  {line}
+                </li>
+              ))}
+            </ul>
+            <details className="group mt-6 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-small font-medium text-ink-2 [&::-webkit-details-marker]:hidden">
+                For developers: read this record as JSON
+                <ChevronDown aria-hidden className="size-4 text-muted transition-transform duration-200 group-open:rotate-180" />
+              </summary>
+              <p className="mt-3 font-mono text-caption break-all text-ink-2">GET /api/id/{r.address}</p>
+              <pre className="mt-3 overflow-x-auto rounded-xl bg-bg p-4 font-mono text-caption leading-relaxed text-ink ring-1 ring-line">
+                {JSON.stringify(r, null, 2)}
+              </pre>
+            </details>
           </Panel>
         </div>
 
