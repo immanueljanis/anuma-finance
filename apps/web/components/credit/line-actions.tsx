@@ -39,11 +39,10 @@ const CENT = 10n ** BigInt(USDC_DECIMALS - 2);
 /** "1 month" or "N months". */
 const monthsLabel = (months: number) => (months === 1 ? "1 month" : `${months} months`);
 
-/** The fee of a tenor as the borrower reads it: "No fee", or the total percent over the whole loan. */
+/** The fee of a tenor as the borrower reads it: "No fee", or the monthly rate. The summary line gives the total. */
 function feeLabel(months: number) {
   if (months <= FREE_MONTHS) return "No fee";
-  const bps = Number(FEE_BPS_PER_MONTH) * months;
-  return `${(bps / 100).toFixed(2)}% fee`;
+  return `${(Number(FEE_BPS_PER_MONTH) / 100).toFixed(2)}% / month`;
 }
 
 /**
