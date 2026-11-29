@@ -14,6 +14,18 @@ pub const ROOT_HISTORY: usize = 8;
 /// so one verified person can open exactly one credit line.
 pub const SCOPE_BYTES: [u8; 32] = right_pad(b"anuma-credit-v1");
 
+/// Most installments one loan can be split into ("pay in 4").
+pub const MAX_INSTALLMENTS: u8 = 4;
+
+/// Raises the limit by 50%, capped at the maximum unsecured limit, and counts one more on-time
+/// repayment. Shared by a full repayment and the last installment of a plan.
+fn reward_on_time(credit: &mut Credit, max_unsecured_limit: u64) -> Result<()> {
+    let grown = credit.limit.checked_mul(3).ok_or(AnumaError::MathOverflow)? / 2;
+    credit.limit = grown.min(max_unsecured_limit);
+    credit.repaid_count = credit.repaid_count.saturating_add(1);
+    Ok(())
+}
+
 const fn right_pad(text: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     let mut i = 0;
@@ -196,9 +208,96 @@ pub mod anuma {
         let now = Clock::get()?.unix_timestamp;
         let on_time = credit.debt == 0 && now <= credit.due_ts && !credit.defaulted;
         if on_time {
-            let grown = credit.limit.checked_mul(3).ok_or(AnumaError::MathOverflow)? / 2;
-            credit.limit = grown.min(ctx.accounts.config.max_unsecured_limit);
-            credit.repaid_count = credit.repaid_count.saturating_add(1);
+            reward_on_time(credit, ctx.accounts.config.max_unsecured_limit)?;
+        }
+        emit!(Repaid { credit: credit.key(), amount, remaining: credit.debt, new_limit: credit.limit });
+        Ok(())
+    }
+
+    /// Pays a merchant from the vault and splits the loan into `count` installments (2 to 4), one
+    /// every loan term. The first is due one term from now; `due_ts` always holds the next
+    /// installment, so `mark_default` fires when any installment is missed past grace. The relayer
+    /// pays the Plan account's rent the first time; later plans of the same line reuse it.
+    pub fn borrow_in_installments(ctx: Context<BorrowInInstallments>, amount: u64, count: u8) -> Result<()> {
+        require!((2..=MAX_INSTALLMENTS).contains(&count), AnumaError::BadInstallments);
+        let credit = &mut ctx.accounts.credit;
+        require!(!credit.defaulted, AnumaError::Defaulted);
+        require!(credit.debt == 0, AnumaError::DebtOutstanding);
+        require!(amount >= u64::from(count), AnumaError::ZeroAmount);
+        require!(amount <= credit.limit, AnumaError::OverLimit);
+
+        let term = ctx.accounts.config.loan_term_secs;
+        let now = Clock::get()?.unix_timestamp;
+        credit.debt = amount;
+        credit.due_ts = now.checked_add(term).ok_or(AnumaError::MathOverflow)?;
+
+        let plan = &mut ctx.accounts.plan;
+        plan.credit = credit.key();
+        plan.installment = amount / u64::from(count);
+        plan.count = count;
+        plan.remaining = count;
+        plan.period_secs = term;
+        plan.next_due_ts = credit.due_ts;
+        plan.late = false;
+        plan.bump = ctx.bumps.plan;
+
+        let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                Transfer {
+                    from: ctx.accounts.vault.to_account_info(),
+                    to: ctx.accounts.merchant_token.to_account_info(),
+                    authority: ctx.accounts.config.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+        )?;
+        emit!(Borrowed { credit: credit.key(), amount, due_ts: credit.due_ts });
+        emit!(InstallmentsPlanned { credit: credit.key(), count, installment: plan.installment, period_secs: term });
+        Ok(())
+    }
+
+    /// Pays the next installment of the open plan from any payer. The plan must belong to the
+    /// current loan (its next due time equals the line's), so a plan left over from a loan that was
+    /// repaid in full cannot be used. Paying after the due time marks the plan late. The last
+    /// installment clears the rest of the debt; if every installment was on time, the limit grows by
+    /// 50% as for a full on-time repayment.
+    pub fn pay_installment(ctx: Context<PayInstallment>) -> Result<()> {
+        let credit = &mut ctx.accounts.credit;
+        let plan = &mut ctx.accounts.plan;
+        require!(credit.debt > 0, AnumaError::NoDebt);
+        require!(plan.remaining > 0 && plan.next_due_ts == credit.due_ts, AnumaError::NoPlan);
+
+        let now = Clock::get()?.unix_timestamp;
+        if now > credit.due_ts {
+            plan.late = true;
+        }
+        let amount = if plan.remaining == 1 { credit.debt } else { plan.installment.min(credit.debt) };
+
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.key(),
+                Transfer {
+                    from: ctx.accounts.payer_token.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.payer.to_account_info(),
+                },
+            ),
+            amount,
+        )?;
+
+        credit.debt -= amount;
+        plan.remaining -= 1;
+        if credit.debt == 0 {
+            plan.remaining = 0;
+            if !plan.late && !credit.defaulted {
+                reward_on_time(credit, ctx.accounts.config.max_unsecured_limit)?;
+            }
+        } else {
+            credit.due_ts = credit.due_ts.checked_add(plan.period_secs).ok_or(AnumaError::MathOverflow)?;
+            plan.next_due_ts = credit.due_ts;
         }
         emit!(Repaid { credit: credit.key(), amount, remaining: credit.debt, new_limit: credit.limit });
         Ok(())
@@ -253,6 +352,20 @@ pub struct Credit {
     pub due_ts: i64,
     pub repaid_count: u16,
     pub defaulted: bool,
+    pub bump: u8,
+}
+
+/// The installment schedule of a line's current loan, one account per Credit, reused by every plan.
+#[account]
+#[derive(InitSpace)]
+pub struct Plan {
+    pub credit: Pubkey,
+    pub installment: u64,
+    pub count: u8,
+    pub remaining: u8,
+    pub period_secs: i64,
+    pub next_due_ts: i64,
+    pub late: bool,
     pub bump: u8,
 }
 
@@ -364,6 +477,48 @@ pub struct Repay<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+/// Like `Borrow`, plus the Plan. The relayer pays its rent once; `init_if_needed` reuses it.
+#[derive(Accounts)]
+pub struct BorrowInInstallments<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub pseudonym: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"credit", credit.nullifier.as_ref()], bump = credit.bump, has_one = pseudonym)]
+    pub credit: Account<'info, Credit>,
+    #[account(
+        init_if_needed,
+        payer = payer,
+        space = 8 + Plan::INIT_SPACE,
+        seeds = [b"plan", credit.key().as_ref()],
+        bump,
+    )]
+    pub plan: Account<'info, Plan>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint)]
+    pub merchant_token: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PayInstallment<'info> {
+    pub payer: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"credit", credit.nullifier.as_ref()], bump = credit.bump)]
+    pub credit: Account<'info, Credit>,
+    #[account(mut, seeds = [b"plan", credit.key().as_ref()], bump = plan.bump)]
+    pub plan: Account<'info, Plan>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = payer)]
+    pub payer_token: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
 #[derive(Accounts)]
 pub struct MarkDefault<'info> {
     #[account(seeds = [b"config"], bump = config.bump)]
@@ -409,6 +564,14 @@ pub struct Repaid {
 }
 
 #[event]
+pub struct InstallmentsPlanned {
+    pub credit: Pubkey,
+    pub count: u8,
+    pub installment: u64,
+    pub period_secs: i64,
+}
+
+#[event]
 pub struct DefaultMarked {
     pub credit: Pubkey,
     pub debt: u64,
@@ -440,4 +603,8 @@ pub enum AnumaError {
     NotOverdue,
     #[msg("Arithmetic overflow")]
     MathOverflow,
+    #[msg("Installments must be between 2 and 4")]
+    BadInstallments,
+    #[msg("No open installment plan for this loan")]
+    NoPlan,
 }
