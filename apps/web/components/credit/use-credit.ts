@@ -319,11 +319,12 @@ export function useCredit() {
   };
 
   /**
-   * Borrows cash with no collateral: the same `borrow` as a store payment, paid to `recipient`'s
-   * mUSDC account, or to the private wallet when no recipient is given. When that account does not
-   * exist yet, the relayer pays its rent in the same transaction.
+   * Borrows cash with no collateral: the same loan as a store payment, paid to `recipient`'s mUSDC
+   * account, or to the private wallet when no recipient is given. `count` 1 is paid back in full at
+   * the end of the term; 2 to 4 split it into installments. When the receiving account does not exist
+   * yet, the relayer pays its rent in the same transaction.
    */
-  const getCash = async (amount: bigint, recipient: PublicKey | null) => {
+  const getCash = async (amount: bigint, recipient: PublicKey | null, count = 1) => {
     if (!group || !credit || !pseudonym) throw new Error("Get your Anuma ID first");
     const owner = recipient ?? pseudonym.publicKey;
     const mint = new PublicKey(group.usdcMint);
@@ -332,10 +333,11 @@ export function useCredit() {
     if (!(await connection.getAccountInfo(target, "confirmed"))) {
       tx.add(createAssociatedTokenAccountIdempotentInstruction(new PublicKey(group.relayer), target, owner, mint));
     }
-    tx.add(borrowIx({ pseudonym: pseudonym.publicKey, credit: creditPda(credit.nullifier), merchantToken: target, amount }));
+    const line = { pseudonym: pseudonym.publicKey, credit: creditPda(credit.nullifier), merchantToken: target, amount };
+    tx.add(count > 1 ? borrowInInstallmentsIx({ ...line, payer: new PublicKey(group.relayer), count }) : borrowIx(line));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
     const where = recipient ? shortKey(owner.toBase58(), 4, 4) : "your private wallet";
-    record({ kind: "cash", label: `Got ${formatUsdc(amount)} mUSDC cash to ${where}`, signature });
+    record({ kind: "cash", label: `Got ${formatUsdc(amount)} mUSDC cash to ${where}${count > 1 ? `, paid back in ${count}` : ""}`, signature });
     reloadLine();
   };
 

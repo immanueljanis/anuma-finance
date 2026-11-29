@@ -32,18 +32,34 @@ function Step({ n, amount, note, state }: { n: number; amount: bigint; note: str
   );
 }
 
-const PLANS = [
-  { count: 4, title: "Pay in 4" },
-  { count: 1, title: "Pay in full later" },
-] as const;
-
-/** Pay in 4 or in one payment, each with its schedule, so the buyer sees every amount and date before paying. */
-function PlanChooser({ amount, termSecs, value, onChange }: { amount: bigint; termSecs: number; value: number; onChange: (count: number) => void }) {
+/**
+ * Pay back in 4 or in one payment, each with its schedule, so the borrower sees every amount and date
+ * before taking the loan. `titles` names the two plans for a store payment or for cash.
+ */
+function PlanChooser({
+  amount,
+  termSecs,
+  value,
+  onChange,
+  label = "Choose your plan",
+  titles = ["Pay in 4", "Pay in full later"],
+}: {
+  amount: bigint;
+  termSecs: number;
+  value: number;
+  onChange: (count: number) => void;
+  label?: string;
+  titles?: [string, string];
+}) {
   const term = formatSeconds(termSecs);
+  const plans = [
+    { count: 4, title: titles[0] },
+    { count: 1, title: titles[1] },
+  ];
   return (
-    <div role="radiogroup" aria-label="Choose your plan" className="flex flex-col gap-3">
-      <p className="text-small font-medium text-ink">Choose your plan</p>
-      {PLANS.map((plan) => {
+    <div role="radiogroup" aria-label={label} className="flex flex-col gap-3">
+      <p className="text-small font-medium text-ink">{label}</p>
+      {plans.map((plan) => {
         const parts = splitInstallments(amount, plan.count);
         const checked = value === plan.count;
         return (
@@ -219,10 +235,11 @@ function PayInvoice({ state }: { state: CreditState }) {
  * address the user types. The same loan rules apply as for a store payment.
  */
 function GetCash({ state }: { state: CreditState }) {
-  const { credit, actions } = state;
+  const { credit, group, actions } = state;
   const limit = credit?.limit ?? 0n;
   const [amountText, setAmountText] = useState(() => formatUsdc(limit));
   const [recipientText, setRecipientText] = useState("");
+  const [count, setCount] = useState(4);
   const cash = useAction(actions.getCash);
 
   const amount = useMemo((): { value?: bigint; error?: string } => {
@@ -250,7 +267,7 @@ function GetCash({ state }: { state: CreditState }) {
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (amount.value && !recipient.error) void cash.run(amount.value, recipient.value);
+        if (amount.value && !recipient.error) void cash.run(amount.value, recipient.value, count);
       }}
     >
       <div className="grid gap-5 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
@@ -296,11 +313,21 @@ function GetCash({ state }: { state: CreditState }) {
           />
         </Field>
       </div>
+      {amount.value && group && (
+        <PlanChooser
+          amount={amount.value}
+          termSecs={Number(group.loanTermSecs)}
+          value={count}
+          onChange={setCount}
+          label="Choose how to pay it back"
+          titles={["Pay back in 4", "Pay back in full later"]}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" size="lg" icon={<Banknote aria-hidden className="size-4" />} disabled={!amount.value || Boolean(recipient.error)} busy={cash.busy} busyLabel="Sending cash">
-          {amount.value ? `Get ${formatUsdc(amount.value)} mUSDC` : "Get cash"}
+          {amount.value ? `Get ${formatUsdc(amount.value)} mUSDC${count > 1 ? `, pay back in ${count}` : ""}` : "Get cash"}
         </Button>
-        <span className="text-caption text-muted">No collateral. Pay back within the term to move up a tier.</span>
+        <span className="text-caption text-muted">No collateral. Pay every installment on time to move up a tier.</span>
       </div>
       {cash.error && <Notice tone="danger">{cash.error}</Notice>}
     </form>
