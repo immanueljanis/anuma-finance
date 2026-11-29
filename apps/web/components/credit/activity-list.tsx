@@ -1,4 +1,4 @@
-import { BadgeCheck, Banknote, CreditCard, Gavel, KeyRound, ReceiptText, RotateCcw, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Banknote, CreditCard, Gavel, KeyRound, ReceiptText, RotateCcw, Send, type LucideIcon } from "lucide-react";
 import { formatClock } from "@/lib/format";
 import { Address, Panel } from "../ui";
 import type { Activity } from "./use-credit";
@@ -10,6 +10,7 @@ const ICON: Record<Activity["kind"], LucideIcon> = {
   cash: Banknote,
   repay: RotateCcw,
   faucet: CreditCard,
+  send: Send,
   default: Gavel,
 };
 

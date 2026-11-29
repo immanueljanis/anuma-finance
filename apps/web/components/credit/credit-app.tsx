@@ -8,6 +8,7 @@ import { LineActions } from "./line-actions";
 import { limitLadder, lineStatus, tierOf } from "./line-status";
 import { Onboarding } from "./onboarding";
 import { PrivacyBoundary } from "./privacy-boundary";
+import { PrivateWallet } from "./private-wallet";
 import { SafetyChecks } from "./safety-checks";
 import { useCredit } from "./use-credit";
 
@@ -94,6 +95,7 @@ export function CreditApp() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-6">
+          {credit && <PrivateWallet state={state} />}
           <PrivacyBoundary
             pseudonym={credit?.pseudonym.toBase58()}
             nullifierHex={credit ? toHex(credit.nullifier) : undefined}

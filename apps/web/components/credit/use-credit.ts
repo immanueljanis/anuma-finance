@@ -1,7 +1,7 @@
 "use client";
 
 import { Identity } from "@semaphore-protocol/identity";
-import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ComputeBudgetProgram, PublicKey, Transaction, type Keypair } from "@solana/web3.js";
 import { useEffect, useMemo, useState } from "react";
@@ -27,7 +27,7 @@ import { USDC_DECIMALS, formatUsdc, shortKey } from "@/lib/format";
 import { be32 } from "@/lib/zk/encoding";
 import { IDENTITY_MESSAGE, identityFromSignature, nullifierOf, pseudonymOf } from "@/lib/zk/identity";
 
-export type Activity = { kind: "register" | "open" | "pay" | "cash" | "repay" | "faucet" | "default"; label: string; signature: string; at: number };
+export type Activity = { kind: "register" | "open" | "pay" | "cash" | "repay" | "faucet" | "send" | "default"; label: string; signature: string; at: number };
 
 /** Result of the "second line from a new wallet" check, shown as the Sybil-resistance moment. */
 export type SecondLineResult = { pseudonym: string; refused: boolean; message: string };
@@ -387,6 +387,25 @@ export function useCredit() {
     reloadLine();
   };
 
+  /**
+   * Sends mUSDC from the private wallet to `recipient` with TransferChecked. The relayer pays the fee,
+   * and the recipient's token account rent when it has none, so the private wallet needs no SOL.
+   */
+  const sendFromPrivate = async (amount: bigint, recipient: PublicKey) => {
+    if (!group || !pseudonym) throw new Error("Get your Anuma ID first");
+    const mint = new PublicKey(group.usdcMint);
+    const source = getAssociatedTokenAddressSync(mint, pseudonym.publicKey, true);
+    const target = getAssociatedTokenAddressSync(mint, recipient, true);
+    const tx = new Transaction();
+    if (!(await connection.getAccountInfo(target, "confirmed"))) {
+      tx.add(createAssociatedTokenAccountIdempotentInstruction(new PublicKey(group.relayer), target, recipient, mint));
+    }
+    tx.add(createTransferCheckedInstruction(source, mint, target, pseudonym.publicKey, amount, USDC_DECIMALS));
+    const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
+    record({ kind: "send", label: `Sent ${formatUsdc(amount)} mUSDC to ${shortKey(recipient.toBase58(), 4, 4)}`, signature });
+    reloadLine();
+  };
+
   const markDefault = async () => {
     if (!group || !credit) return;
     const tx = new Transaction().add(markDefaultIx({ credit: creditPda(credit.nullifier) }));
@@ -413,7 +432,7 @@ export function useCredit() {
     secondLine,
     now,
     clockOffset,
-    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, getCash, repay, payInstallments, markDefault },
+    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, getCash, repay, payInstallments, sendFromPrivate, markDefault },
   };
 }
 
