@@ -34,10 +34,10 @@ export function CreditApp() {
           <ul aria-label="Credit terms" className="flex flex-wrap gap-2 text-caption text-ink-2">
             {[
               `No collateral`,
-              `Flat 3% fee per loan`,
+              `1 or 3 months: no fee`,
               `Tier 1 starts at ${whole(group.startLimit)} mUSDC`,
               `Up to ${whole(group.maxUnsecuredLimit)} mUSDC`,
-              `${formatSeconds(Number(group.loanTermSecs))} demo term`,
+              `Devnet: 1 month = ${formatSeconds(Number(group.loanTermSecs))}`,
             ].map((term) => (
               <li key={term} className="rounded-full bg-bg px-3 py-1.5 ring-1 ring-line">
                 {term}

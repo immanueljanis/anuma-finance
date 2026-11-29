@@ -303,8 +303,8 @@ export function useCredit() {
   };
 
   /**
-   * Pays a store from the lender pool. `count` 1 is one payment at the end of the term; 2 to 4 split
-   * the loan into installments, one per term, with the relayer paying the Plan's rent once.
+   * Pays a store from the lender pool. `count` is the tenor in months: 1 is one payment after a
+   * month; 3, 6 or 12 split the loan into monthly installments, with the relayer paying the Plan's rent once.
    */
   const payInvoice = async (request: TransferRequest, count = 1) => {
     if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
@@ -314,14 +314,14 @@ export function useCredit() {
     const tx = new Transaction().add(count > 1 ? borrowInInstallmentsIx({ ...line, payer: new PublicKey(group.relayer), count }) : borrowIx(line));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
     const what = `${request.label ?? "a store"}${request.message ? `: ${request.message}` : ""}`;
-    record({ kind: "pay", label: count > 1 ? `Paid ${what} in ${count} installments` : `Paid ${what}`, signature });
+    record({ kind: "pay", label: count > 1 ? `Paid ${what} over ${count} months` : `Paid ${what}`, signature });
     reloadLine();
   };
 
   /**
    * Borrows cash with no collateral: the same loan as a store payment, paid to `recipient`'s mUSDC
-   * account, or to the private wallet when no recipient is given. `count` 1 is paid back in full at
-   * the end of the term; 2 to 4 split it into installments. When the receiving account does not exist
+   * account, or to the private wallet when no recipient is given. `count` is the tenor in months: 1 is
+   * paid back in full after a month; 3, 6 or 12 split it into monthly installments. When the receiving account does not exist
    * yet, the relayer pays its rent in the same transaction.
    */
   const getCash = async (amount: bigint, recipient: PublicKey | null, count = 1) => {
@@ -337,7 +337,7 @@ export function useCredit() {
     tx.add(count > 1 ? borrowInInstallmentsIx({ ...line, payer: new PublicKey(group.relayer), count }) : borrowIx(line));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
     const where = recipient ? shortKey(owner.toBase58(), 4, 4) : "your private wallet";
-    record({ kind: "cash", label: `Got ${formatUsdc(amount)} mUSDC cash to ${where}${count > 1 ? `, paid back in ${count}` : ""}`, signature });
+    record({ kind: "cash", label: `Got ${formatUsdc(amount)} mUSDC cash to ${where}${count > 1 ? `, paid back over ${count} months` : ""}`, signature });
     reloadLine();
   };
 

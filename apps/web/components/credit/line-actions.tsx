@@ -4,7 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { ArrowUpRight, Banknote, Check, ClipboardPaste, ReceiptText, RotateCcw, ShoppingBag, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { loanFee } from "@/lib/anuma/program";
+import { FEE_BPS_PER_MONTH, FREE_MONTHS, TENORS, loanFee } from "@/lib/anuma/program";
 import { parseUnits, type TransferRequest } from "@/lib/solana-pay";
 import { USDC_DECIMALS, formatSeconds, formatUsdc, shortKey } from "@/lib/format";
 import { Button, Field, Notice, Panel, inputClass } from "../ui";
@@ -33,57 +33,63 @@ function Step({ n, amount, note, state }: { n: number; amount: bigint; note: str
   );
 }
 
+/** One cent of mUSDC in base units; an installment that is not a whole number of cents is shown rounded. */
+const CENT = 10n ** BigInt(USDC_DECIMALS - 2);
+
+/** "1 month" or "N months". */
+const monthsLabel = (months: number) => (months === 1 ? "1 month" : `${months} months`);
+
+/** The fee of a tenor as the borrower reads it: "No fee", or the total percent over the whole loan. */
+function feeLabel(months: number) {
+  if (months <= FREE_MONTHS) return "No fee";
+  const bps = Number(FEE_BPS_PER_MONTH) * months;
+  return `${(bps / 100).toFixed(2)}% fee`;
+}
+
 /**
- * Pay back in 4 or in one payment, each with its schedule, so the borrower sees every amount and date
- * before taking the loan. The amounts include the flat loan fee and split exactly as the program
- * splits the debt. `titles` names the two plans for a store payment or for cash.
+ * Picks the tenor: 1, 3, 6 or 12 months. Each option shows what the borrower pays per month and its
+ * fee, and the line below gives the exact total and schedule, split exactly as the program splits the
+ * debt. One month is one loan term, so the devnet demo runs a month in minutes.
  */
 function PlanChooser({
   amount,
   termSecs,
   value,
   onChange,
-  label = "Choose your plan",
-  titles = ["Pay in 4", "Pay in full later"],
+  label = "Choose how long to pay",
 }: {
   amount: bigint;
   termSecs: number;
   value: number;
-  onChange: (count: number) => void;
+  onChange: (months: number) => void;
   label?: string;
-  titles?: [string, string];
 }) {
-  const term = formatSeconds(termSecs);
-  const fee = loanFee(amount);
-  const total = amount + fee;
-  const plans = [
-    { count: 4, title: titles[0] },
-    { count: 1, title: titles[1] },
-  ];
+  const fee = loanFee(amount, value);
+  const parts = splitInstallments(amount + fee, value);
+  const first = parts[0];
+  const last = parts[parts.length - 1];
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="text-small font-medium text-ink">{label}</p>
-        <p className="text-caption text-muted tabular">
-          You pay back {formatUsdc(total)} mUSDC: {formatUsdc(amount)} + {formatUsdc(fee)} flat 3% fee to lenders
-        </p>
+        <p className="text-caption text-muted">Devnet demo: 1 month = {formatSeconds(termSecs)}</p>
       </div>
-      {plans.map((plan) => {
-        const parts = splitInstallments(total, plan.count);
-        const checked = value === plan.count;
-        return (
-          <button
-            key={plan.count}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            onClick={() => onChange(plan.count)}
-            className={`cursor-pointer rounded-2xl p-4 text-left transition-colors duration-150 ${checked ? "bg-bg ring-2 ring-primary" : "bg-surface ring-1 ring-line hover:ring-line-strong"}`}
-          >
-            <span className="flex items-center justify-between gap-3">
-              <span className="font-semibold text-ink">{plan.title}</span>
-              <span className="flex items-center gap-2 text-caption text-muted">
-                Flat 3% fee
+      <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {TENORS.map((months) => {
+          const checked = value === months;
+          const perMonth = splitInstallments(amount + loanFee(amount, months), months)[0];
+          const free = months <= FREE_MONTHS;
+          return (
+            <button
+              key={months}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => onChange(months)}
+              className={`flex cursor-pointer flex-col gap-1 rounded-2xl p-3.5 text-left transition-colors duration-150 ${checked ? "bg-bg ring-2 ring-primary" : "bg-surface ring-1 ring-line hover:ring-line-strong"}`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">{monthsLabel(months)}</span>
                 <span
                   aria-hidden
                   className={`flex size-5 items-center justify-center rounded-full ${checked ? "bg-primary text-on-primary" : "ring-1 ring-line-strong"}`}
@@ -91,15 +97,22 @@ function PlanChooser({
                   {checked && <Check className="size-3" />}
                 </span>
               </span>
-            </span>
-            <ol className="mt-4 flex gap-2">
-              {parts.map((part, i) => (
-                <Step key={i} n={i + 1} amount={part} state="next" note={plan.count === 1 ? `in ${term}` : i === 0 ? `in ${term}` : `every ${term}`} />
-              ))}
-            </ol>
-          </button>
-        );
-      })}
+              <span className="text-small text-ink-2 tabular">
+                {formatUsdc(perMonth)} {months === 1 ? "once" : "/ month"}
+              </span>
+              <span className={`w-fit rounded-full px-2 py-0.5 text-caption font-medium ${free ? "bg-positive-soft text-positive" : "bg-surface-2 text-ink-2"}`}>{feeLabel(months)}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-caption text-muted tabular">
+        {fee === 0n
+          ? `You pay back ${formatUsdc(amount)} mUSDC, no fee: `
+          : `You pay back ${formatUsdc(amount + fee)} mUSDC: ${formatUsdc(amount)} + ${formatUsdc(fee)} fee to lenders (1.93% a month). `}
+        {value === 1
+          ? "one payment in 1 month."
+          : `${value} monthly payments of ${first % CENT === 0n ? "" : "about "}${formatUsdc(first)}${last !== first ? ` (the last one ${formatUsdc(last)})` : ""}, the first in 1 month.`}
+      </p>
     </div>
   );
 }
@@ -108,7 +121,7 @@ function PayInvoice({ state }: { state: CreditState }) {
   const { credit, group, actions } = state;
   const [link, setLink] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
-  const [count, setCount] = useState(4);
+  const [count, setCount] = useState(3);
   const pay = useAction(actions.payInvoice);
 
   const parsed = useMemo((): { request?: TransferRequest; error?: string } => {
@@ -230,9 +243,9 @@ function PayInvoice({ state }: { state: CreditState }) {
             if (parsed.request && (await pay.run(parsed.request, count))) setLink("");
           }}
         >
-          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC${count > 1 ? ` in ${count}` : ""}` : "Pay later"}
+          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC · ${monthsLabel(count)}` : "Pay later"}
         </Button>
-        <span className="text-caption text-muted">Pay every installment on time to move up a tier.</span>
+        <span className="text-caption text-muted">The store is paid in full now. Pay on time to move up a tier.</span>
       </div>
       {pay.error && <Notice tone="danger">{pay.error}</Notice>}
     </div>
@@ -248,7 +261,7 @@ function GetCash({ state }: { state: CreditState }) {
   const limit = credit?.limit ?? 0n;
   const [amountText, setAmountText] = useState(() => formatUsdc(limit));
   const [recipientText, setRecipientText] = useState("");
-  const [count, setCount] = useState(4);
+  const [count, setCount] = useState(3);
   const cash = useAction(actions.getCash);
 
   const amount = useMemo((): { value?: bigint; error?: string } => {
@@ -328,15 +341,14 @@ function GetCash({ state }: { state: CreditState }) {
           termSecs={Number(group.loanTermSecs)}
           value={count}
           onChange={setCount}
-          label="Choose how to pay it back"
-          titles={["Pay back in 4", "Pay back in full later"]}
+          label="Choose how long to pay it back"
         />
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" size="lg" icon={<Banknote aria-hidden className="size-4" />} disabled={!amount.value || Boolean(recipient.error)} busy={cash.busy} busyLabel="Sending cash">
-          {amount.value ? `Get ${formatUsdc(amount.value)} mUSDC${count > 1 ? `, pay back in ${count}` : ""}` : "Get cash"}
+          {amount.value ? `Get ${formatUsdc(amount.value)} mUSDC · ${monthsLabel(count)}` : "Get cash"}
         </Button>
-        <span className="text-caption text-muted">No collateral. Pay every installment on time to move up a tier.</span>
+        <span className="text-caption text-muted">No collateral. Pay on time to move up a tier.</span>
       </div>
       {cash.error && <Notice tone="danger">{cash.error}</Notice>}
     </form>
@@ -380,6 +392,9 @@ function UseCredit({ state }: { state: CreditState }) {
   );
 }
 
+/** Grid columns for a plan's installments: one row up to 4, rows of 6 (3 on a phone) beyond. */
+const PLAN_COLUMNS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
+
 /**
  * The open plan: every installment with its state, then one button for the next installment and one
  * to pay off the rest. The program keeps the schedule; this only shows it.
@@ -398,7 +413,7 @@ function Installments({ state }: { state: CreditState }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <ol aria-label="Installments" className="flex gap-2 rounded-2xl bg-surface p-4 ring-1 ring-line">
+      <ol aria-label="Installments" className={`grid gap-x-2 gap-y-4 rounded-2xl bg-surface p-4 ring-1 ring-line ${PLAN_COLUMNS[plan.count] ?? "grid-cols-3 sm:grid-cols-6"}`}>
         {amounts.map((amount, i) => (
           <Step
             key={i}
@@ -482,7 +497,7 @@ export function LineActions({ state, status }: { state: CreditState; status: Lin
     <UseCredit state={state} />
   ) : (
     <Panel
-      title={state.plan ? `Repay in ${state.plan.count} installments` : "Repay your loan"}
+      title={state.plan ? `Repay over ${state.plan.count} months` : "Repay your loan"}
       description={state.credit ? `Next payment due at ${new Date((Number(state.credit.dueTs) - state.clockOffset) * 1000).toLocaleTimeString("en-GB")}` : undefined}
     >
       <Repay state={state} status={status} />
