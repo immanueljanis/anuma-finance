@@ -22,6 +22,12 @@ export function limitLadder(start: bigint, max: bigint): bigint[] {
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
+/** The amounts of a loan split into `count` installments, as the program charges them: equal parts, the last one taking the remainder. */
+export function splitInstallments(amount: bigint, count: number): bigint[] {
+  const part = amount / BigInt(count);
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? amount - part * BigInt(count - 1) : part));
+}
+
 /** Tier of an Anuma ID: the step its limit has reached on the ladder, from 1 (start limit) to the ladder length (maximum). */
 export function tierOf(limit: bigint, ladder: bigint[]): number {
   return Math.max(1, ladder.findLastIndex((step) => step <= limit) + 1);

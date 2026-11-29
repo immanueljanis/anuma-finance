@@ -1,20 +1,89 @@
 "use client";
 
 import { PublicKey } from "@solana/web3.js";
-import { ArrowUpRight, Banknote, ClipboardPaste, ReceiptText, RotateCcw, ShoppingBag, Store, X } from "lucide-react";
+import { ArrowUpRight, Banknote, Check, ClipboardPaste, ReceiptText, RotateCcw, ShoppingBag, Store, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { parseUnits, type TransferRequest } from "@/lib/solana-pay";
 import { USDC_DECIMALS, formatSeconds, formatUsdc, shortKey } from "@/lib/format";
 import { Button, Field, Notice, Panel, inputClass } from "../ui";
-import type { LineStatus } from "./line-status";
+import { splitInstallments, type LineStatus } from "./line-status";
 import { useAction } from "./use-action";
 import type { CreditState } from "./use-credit";
 
+/** One numbered step of a payment schedule: done, current, or still to come. */
+function Step({ n, amount, note, state }: { n: number; amount: bigint; note: string; state: "done" | "current" | "next" }) {
+  return (
+    <li className="flex flex-1 flex-col items-center gap-1.5 text-center">
+      <span
+        aria-hidden
+        className={`flex size-8 items-center justify-center rounded-full text-caption font-semibold tabular ${
+          state === "done" ? "bg-primary text-on-primary" : state === "current" ? "bg-bg text-ink ring-2 ring-primary" : "bg-bg text-muted ring-1 ring-line-strong"
+        }`}
+      >
+        {state === "done" ? <Check className="size-3.5" /> : n}
+      </span>
+      <span className={`text-small font-semibold tabular ${state === "next" ? "text-ink-2" : "text-ink"}`}>{formatUsdc(amount)}</span>
+      <span className="text-caption text-muted">
+        {note}
+        <span className="sr-only">{state === "done" ? " (paid)" : state === "current" ? " (next)" : ""}</span>
+      </span>
+    </li>
+  );
+}
+
+const PLANS = [
+  { count: 4, title: "Pay in 4" },
+  { count: 1, title: "Pay in full later" },
+] as const;
+
+/** Pay in 4 or in one payment, each with its schedule, so the buyer sees every amount and date before paying. */
+function PlanChooser({ amount, termSecs, value, onChange }: { amount: bigint; termSecs: number; value: number; onChange: (count: number) => void }) {
+  const term = formatSeconds(termSecs);
+  return (
+    <div role="radiogroup" aria-label="Choose your plan" className="flex flex-col gap-3">
+      <p className="text-small font-medium text-ink">Choose your plan</p>
+      {PLANS.map((plan) => {
+        const parts = splitInstallments(amount, plan.count);
+        const checked = value === plan.count;
+        return (
+          <button
+            key={plan.count}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            onClick={() => onChange(plan.count)}
+            className={`cursor-pointer rounded-2xl p-4 text-left transition-colors duration-150 ${checked ? "bg-bg ring-2 ring-primary" : "bg-surface ring-1 ring-line hover:ring-line-strong"}`}
+          >
+            <span className="flex items-center justify-between gap-3">
+              <span className="font-semibold text-ink">{plan.title}</span>
+              <span className="flex items-center gap-2 text-caption text-muted">
+                No interest
+                <span
+                  aria-hidden
+                  className={`flex size-5 items-center justify-center rounded-full ${checked ? "bg-primary text-on-primary" : "ring-1 ring-line-strong"}`}
+                >
+                  {checked && <Check className="size-3" />}
+                </span>
+              </span>
+            </span>
+            <ol className="mt-4 flex gap-2">
+              {parts.map((part, i) => (
+                <Step key={i} n={i + 1} amount={part} state="next" note={plan.count === 1 ? `in ${term}` : i === 0 ? `in ${term}` : `every ${term}`} />
+              ))}
+            </ol>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function PayInvoice({ state }: { state: CreditState }) {
-  const { credit, actions } = state;
+  const { credit, group, actions } = state;
   const [link, setLink] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
+  const [count, setCount] = useState(4);
   const pay = useAction(actions.payInvoice);
 
   const parsed = useMemo((): { request?: TransferRequest; error?: string } => {
@@ -121,6 +190,10 @@ function PayInvoice({ state }: { state: CreditState }) {
         </div>
       )}
 
+      {parsed.request && !overLimit && group && (
+        <PlanChooser amount={parsed.request.amount} termSecs={Number(group.loanTermSecs)} value={count} onChange={setCount} />
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <Button
           size="lg"
@@ -129,12 +202,12 @@ function PayInvoice({ state }: { state: CreditState }) {
           busy={pay.busy}
           busyLabel="Paying the store"
           onClick={async () => {
-            if (parsed.request && (await pay.run(parsed.request))) setLink("");
+            if (parsed.request && (await pay.run(parsed.request, count))) setLink("");
           }}
         >
-          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC` : "Pay later"}
+          {parsed.request ? `Pay ${formatUsdc(parsed.request.amount)} mUSDC${count > 1 ? ` in ${count}` : ""}` : "Pay later"}
         </Button>
-        <span className="text-caption text-muted">Pay back on time to raise your limit.</span>
+        <span className="text-caption text-muted">Pay every installment on time to move up a tier.</span>
       </div>
       {pay.error && <Notice tone="danger">{pay.error}</Notice>}
     </div>
@@ -271,9 +344,57 @@ function UseCredit({ state }: { state: CreditState }) {
   );
 }
 
+/**
+ * The open plan: every installment with its state, then one button for the next installment and one
+ * to pay off the rest. The program keeps the schedule; this only shows it.
+ */
+function Installments({ state }: { state: CreditState }) {
+  const { credit, plan, now, actions } = state;
+  const one = useAction(actions.payInstallments);
+  const rest = useAction(actions.payInstallments);
+  if (!credit || !plan) return null;
+  const paidCount = plan.count - plan.remaining;
+  const amounts = Array.from({ length: plan.count }, (_, i) => (i < plan.count - 1 ? plan.installment : 0n));
+  amounts[plan.count - 1] = credit.debt - plan.installment * BigInt(Math.max(plan.remaining - 1, 0));
+  const next = plan.remaining === 1 ? credit.debt : plan.installment;
+  const due = Number(credit.dueTs);
+  const busy = one.busy || rest.busy;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <ol aria-label="Installments" className="flex gap-2 rounded-2xl bg-surface p-4 ring-1 ring-line">
+        {amounts.map((amount, i) => (
+          <Step
+            key={i}
+            n={i + 1}
+            amount={amount}
+            state={i < paidCount ? "done" : i === paidCount ? "current" : "next"}
+            note={i < paidCount ? "Paid" : i === paidCount ? (now <= due ? `Due in ${formatSeconds(due - now)}` : "Late") : `+${formatSeconds(Number(plan.periodSecs) * (i - paidCount))}`}
+          />
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} disabled={busy} busy={one.busy} busyLabel="Paying installment" onClick={() => void one.run(1)}>
+          Pay installment {paidCount + 1} · {formatUsdc(next)} mUSDC
+        </Button>
+        {plan.remaining > 1 && (
+          <Button variant="secondary" size="lg" disabled={busy} busy={rest.busy} busyLabel="Paying off" onClick={() => void rest.run(plan.remaining)}>
+            Pay off the rest · {formatUsdc(credit.debt)} mUSDC
+          </Button>
+        )}
+      </div>
+      {[one.error, rest.error].filter(Boolean).map((message) => (
+        <Notice key={message} tone="danger">
+          {message}
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
 /** Repays the whole loan in one action; the hook tops up demo funds when the private wallet is short. */
 function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
-  const { credit, group, now, privateBalance, actions } = state;
+  const { credit, group, now, privateBalance, plan, actions } = state;
   const repay = useAction(actions.repay);
   if (!credit || !group) return null;
   const graceEnd = Number(credit.dueTs) + Number(group.graceSecs);
@@ -291,15 +412,19 @@ function Repay({ state, status }: { state: CreditState; status: LineStatus }) {
         </Notice>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} busy={repay.busy} busyLabel="Paying back" onClick={() => void repay.run()}>
-          Repay {formatUsdc(credit.debt)} mUSDC
-        </Button>
-        <span className="text-caption text-muted tabular">
-          Private wallet holds {privateBalance === null ? "…" : formatUsdc(privateBalance)} mUSDC.{" "}
-          {privateBalance !== null && privateBalance < credit.debt && "Demo: test mUSDC is added for you."}
-        </span>
-      </div>
+      {plan ? (
+        <Installments state={state} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button size="lg" icon={<RotateCcw aria-hidden className="size-4" />} busy={repay.busy} busyLabel="Paying back" onClick={() => void repay.run()}>
+            Repay {formatUsdc(credit.debt)} mUSDC
+          </Button>
+        </div>
+      )}
+      <p className="text-caption text-muted tabular">
+        Private wallet holds {privateBalance === null ? "…" : formatUsdc(privateBalance)} mUSDC.{" "}
+        {privateBalance !== null && privateBalance < credit.debt && "Demo: test mUSDC is added for you when you pay."}
+      </p>
       <p className="text-small text-ink-2">You pay from your private wallet, never your main wallet, so the two stay unlinked.</p>
       {repay.error && <Notice tone="danger">{repay.error}</Notice>}
     </div>
@@ -320,7 +445,10 @@ export function LineActions({ state, status }: { state: CreditState; status: Lin
   return status.key === "ready" ? (
     <UseCredit state={state} />
   ) : (
-    <Panel title="Repay your loan" description={state.credit ? `Due at ${new Date((Number(state.credit.dueTs) - state.clockOffset) * 1000).toLocaleTimeString("en-GB")}` : undefined}>
+    <Panel
+      title={state.plan ? `Repay in ${state.plan.count} installments` : "Repay your loan"}
+      description={state.credit ? `Next payment due at ${new Date((Number(state.credit.dueTs) - state.clockOffset) * 1000).toLocaleTimeString("en-GB")}` : undefined}
+    >
       <Repay state={state} status={status} />
     </Panel>
   );

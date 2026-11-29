@@ -6,7 +6,20 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ComputeBudgetProgram, PublicKey, Transaction, type Keypair } from "@solana/web3.js";
 import { useEffect, useMemo, useState } from "react";
 import { fetchGroup, isExistingLine, isStaleRoot, postJson, relay, type GroupInfo } from "@/lib/anuma/browser";
-import { borrowIx, creditPda, decodeCredit, markDefaultIx, openCreditIx, repayIx, type CreditAccount } from "@/lib/anuma/program";
+import {
+  borrowInInstallmentsIx,
+  borrowIx,
+  creditPda,
+  decodeCredit,
+  decodePlan,
+  markDefaultIx,
+  openCreditIx,
+  payInstallmentIx,
+  planPda,
+  repayIx,
+  type CreditAccount,
+  type PlanAccount,
+} from "@/lib/anuma/program";
 import { useChainOffset, useNow } from "@/lib/clock";
 import { readLocal, useLocalValue, writeLocal } from "@/lib/local-store";
 import { parseTransferRequest, type TransferRequest } from "@/lib/solana-pay";
@@ -107,6 +120,22 @@ export function useCredit() {
     [currentIdentity, pseudonymIndex],
   );
   const idAddress = credit ? creditPda(credit.nullifier).toBase58() : null;
+
+  const planKey = credit && credit.debt > 0n && idAddress ? `${idAddress}:${credit.dueTs}:${credit.debt}` : null;
+  const [planState, setPlanState] = useState<{ key: string; value: PlanAccount | null } | null>(null);
+  useEffect(() => {
+    if (!planKey) return;
+    let live = true;
+    connection.getAccountInfo(planPda(new PublicKey(planKey.split(":")[0])), "confirmed").then(
+      (info) => live && setPlanState({ key: planKey, value: info ? decodePlan(info.data) : null }),
+      () => live && setPlanState({ key: planKey, value: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [connection, planKey]);
+  const storedPlan = planState?.key === planKey ? planState.value : null;
+  const plan = storedPlan && credit && storedPlan.remaining > 0 && storedPlan.nextDueTs === credit.dueTs ? storedPlan : null;
 
   const balanceKey = group && credit ? `${group.usdcMint}:${credit.pseudonym.toBase58()}` : null;
   const [balanceVersion, setBalanceVersion] = useState(0);
@@ -273,21 +302,19 @@ export function useCredit() {
     return request;
   };
 
-  const payInvoice = async (request: TransferRequest) => {
+  /**
+   * Pays a store from the lender pool. `count` 1 is one payment at the end of the term; 2 to 4 split
+   * the loan into installments, one per term, with the relayer paying the Plan's rent once.
+   */
+  const payInvoice = async (request: TransferRequest, count = 1) => {
     if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
     const merchantToken = getAssociatedTokenAddressSync(request.splToken, request.recipient, true);
     if (!(await connection.getAccountInfo(merchantToken))) throw new Error("This store cannot receive mUSDC yet");
-    const tx = new Transaction().add(
-      borrowIx({
-        pseudonym: pseudonym.publicKey,
-        credit: creditPda(credit.nullifier),
-        merchantToken,
-        amount: request.amount,
-        references: request.references,
-      }),
-    );
+    const line = { pseudonym: pseudonym.publicKey, credit: creditPda(credit.nullifier), merchantToken, amount: request.amount, references: request.references };
+    const tx = new Transaction().add(count > 1 ? borrowInInstallmentsIx({ ...line, payer: new PublicKey(group.relayer), count }) : borrowIx(line));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
-    record({ kind: "pay", label: `Paid ${request.label ?? "a store"}${request.message ? `: ${request.message}` : ""}`, signature });
+    const what = `${request.label ?? "a store"}${request.message ? `: ${request.message}` : ""}`;
+    record({ kind: "pay", label: count > 1 ? `Paid ${what} in ${count} installments` : `Paid ${what}`, signature });
     reloadLine();
   };
 
@@ -313,23 +340,48 @@ export function useCredit() {
   };
 
   /**
-   * Repays the whole debt from the private wallet. On devnet the wallet holds no real money, so when
-   * it is short the demo faucet tops it up first; the user sees one action.
+   * The private wallet's mUSDC account, topped up first when it holds less than `need`. On devnet
+   * the wallet holds no real money, so the demo faucet fills it; the user sees one action.
    */
-  const repay = async () => {
-    if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
+  const fundedPayerToken = async (need: bigint) => {
+    if (!group || !pseudonym) throw new Error("Open a credit line first");
     const payerToken = getAssociatedTokenAddressSync(new PublicKey(group.usdcMint), pseudonym.publicKey, true);
     const balance = await connection.getTokenAccountBalance(payerToken, "confirmed").then(
       (result) => BigInt(result.value.amount),
       () => 0n,
     );
-    if (balance < credit.debt) {
+    if (balance < need) {
       const { signature } = await postJson<{ signature: string }>("/api/faucet", { owner: pseudonym.publicKey.toBase58() });
       record({ kind: "faucet", label: "Demo funds added to your private wallet", signature });
     }
+    return payerToken;
+  };
+
+  /** Repays the whole debt of a single-payment loan from the private wallet. */
+  const repay = async () => {
+    if (!group || !credit || !pseudonym) throw new Error("Open a credit line first");
+    const payerToken = await fundedPayerToken(credit.debt);
     const tx = new Transaction().add(repayIx({ payer: pseudonym.publicKey, credit: creditPda(credit.nullifier), payerToken, amount: credit.debt }));
     const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
     record({ kind: "repay", label: `Repaid ${formatUsdc(credit.debt)} mUSDC`, signature });
+    reloadLine();
+  };
+
+  /**
+   * Pays installments of the open plan: one, or `count` in a single transaction to pay off the rest.
+   * Each `pay_installment` instruction pays the next one, so the program keeps the schedule and the
+   * on-time rule; the last one clears the debt.
+   */
+  const payInstallments = async (count: number) => {
+    if (!group || !credit || !pseudonym || !plan) throw new Error("No open installment plan");
+    const due = count >= plan.remaining ? credit.debt : plan.installment * BigInt(count);
+    const payerToken = await fundedPayerToken(due);
+    const lineKey = creditPda(credit.nullifier);
+    const tx = new Transaction().add(...Array.from({ length: count }, () => payInstallmentIx({ payer: pseudonym.publicKey, credit: lineKey, payerToken })));
+    const { signature } = await relay(connection, group.relayer, tx, [pseudonym]);
+    const label =
+      count >= plan.remaining ? `Paid off the rest: ${formatUsdc(due)} mUSDC` : `Paid installment ${plan.count - plan.remaining + 1} of ${plan.count}: ${formatUsdc(due)} mUSDC`;
+    record({ kind: "repay", label, signature });
     reloadLine();
   };
 
@@ -353,12 +405,13 @@ export function useCredit() {
     pseudonym,
     idAddress,
     privateBalance,
+    plan,
     activity,
     progress,
     secondLine,
     now,
     clockOffset,
-    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, getCash, repay, markDefault },
+    actions: { refresh, getCreditLine, trySecondLine, parseInvoice, payInvoice, getCash, repay, payInstallments, markDefault },
   };
 }
 
