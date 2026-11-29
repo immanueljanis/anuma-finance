@@ -14,17 +14,25 @@ pub const ROOT_HISTORY: usize = 8;
 /// so one verified person can open exactly one credit line.
 pub const SCOPE_BYTES: [u8; 32] = right_pad(b"anuma-credit-v1");
 
-/// Most installments one loan can be split into ("pay in 4").
-pub const MAX_INSTALLMENTS: u8 = 4;
+/// Tenors a loan can be split into, in monthly installments. A one-month loan is a plain `borrow`.
+/// One month is one loan term (`Config::loan_term_secs`), which is two minutes on the devnet demo.
+pub const INSTALLMENT_TENORS: [u8; 3] = [3, 6, 12];
 
-/// Flat fee on every loan, in basis points (3%), whatever the plan. It is added to the debt and
-/// paid back into the vault, so it is the lenders' yield. Flat pricing is this version's scope;
-/// pricing by tier or tenor comes later.
-pub const LOAN_FEE_BPS: u64 = 300;
+/// Loans of up to this many months carry no fee.
+pub const FREE_MONTHS: u8 = 3;
 
-/// The flat fee on `amount`, rounded down to the token's smallest unit.
-pub fn loan_fee(amount: u64) -> Result<u64> {
-    Ok(amount.checked_mul(LOAN_FEE_BPS).ok_or(AnumaError::MathOverflow)? / 10_000)
+/// Fee per month on longer loans, in basis points (1.93%). It is added to the debt and paid back
+/// into the vault, so it is the lenders' yield.
+pub const FEE_BPS_PER_MONTH: u64 = 193;
+
+/// The fee on `amount` over `months`: zero up to `FREE_MONTHS`, else 1.93% per month, rounded down
+/// to the token's smallest unit.
+pub fn loan_fee(amount: u64, months: u8) -> Result<u64> {
+    if months <= FREE_MONTHS {
+        return Ok(0);
+    }
+    let bps = FEE_BPS_PER_MONTH * u64::from(months);
+    Ok(amount.checked_mul(bps).ok_or(AnumaError::MathOverflow)? / 10_000)
 }
 
 /// Raises the limit by 50%, capped at the maximum unsecured limit, and counts one more on-time
@@ -164,7 +172,7 @@ pub mod anuma {
     }
 
     /// Pays a merchant from the vault on behalf of the pseudonym (buy now, pay later). One open loan
-    /// at a time, up to the current limit. The debt is the amount plus the flat loan fee.
+    /// at a time, up to the current limit, due in one month with no fee.
     pub fn borrow(ctx: Context<Borrow>, amount: u64) -> Result<()> {
         let credit = &mut ctx.accounts.credit;
         require!(!credit.defaulted, AnumaError::Defaulted);
@@ -173,7 +181,7 @@ pub mod anuma {
         require!(amount <= credit.limit, AnumaError::OverLimit);
 
         let now = Clock::get()?.unix_timestamp;
-        let fee = loan_fee(amount)?;
+        let fee = loan_fee(amount, 1)?;
         credit.debt = amount.checked_add(fee).ok_or(AnumaError::MathOverflow)?;
         credit.due_ts = now.checked_add(ctx.accounts.config.loan_term_secs).ok_or(AnumaError::MathOverflow)?;
 
@@ -225,12 +233,12 @@ pub mod anuma {
         Ok(())
     }
 
-    /// Pays a merchant from the vault and splits the loan, plus the flat loan fee, into `count`
-    /// installments (2 to 4), one every loan term. The first is due one term from now; `due_ts`
+    /// Pays a merchant from the vault and splits the loan, plus its fee, into `count` monthly
+    /// installments (3, 6 or 12), one every loan term. The first is due one term from now; `due_ts`
     /// always holds the next installment, so `mark_default` fires when any installment is missed past
     /// grace. The relayer pays the Plan account's rent the first time; later plans reuse it.
     pub fn borrow_in_installments(ctx: Context<BorrowInInstallments>, amount: u64, count: u8) -> Result<()> {
-        require!((2..=MAX_INSTALLMENTS).contains(&count), AnumaError::BadInstallments);
+        require!(INSTALLMENT_TENORS.contains(&count), AnumaError::BadInstallments);
         let credit = &mut ctx.accounts.credit;
         require!(!credit.defaulted, AnumaError::Defaulted);
         require!(credit.debt == 0, AnumaError::DebtOutstanding);
@@ -239,7 +247,7 @@ pub mod anuma {
 
         let term = ctx.accounts.config.loan_term_secs;
         let now = Clock::get()?.unix_timestamp;
-        let fee = loan_fee(amount)?;
+        let fee = loan_fee(amount, count)?;
         credit.debt = amount.checked_add(fee).ok_or(AnumaError::MathOverflow)?;
         credit.due_ts = now.checked_add(term).ok_or(AnumaError::MathOverflow)?;
 
@@ -616,7 +624,7 @@ pub enum AnumaError {
     NotOverdue,
     #[msg("Arithmetic overflow")]
     MathOverflow,
-    #[msg("Installments must be between 2 and 4")]
+    #[msg("Installments must be 3, 6 or 12 months")]
     BadInstallments,
     #[msg("No open installment plan for this loan")]
     NoPlan,
