@@ -28,6 +28,7 @@ Anuma gives lenders what collateral gave them (one account per real person, and 
    - **Pay later** at any Solana Pay store: the lender pool pays the store in full, up front.
    - **Get cash** to your private wallet or to any address you choose.
    - For either, **choose your plan**: pay back in full at the end of the term, or **in 4 installments**, one per term, with no interest.
+   - **Move your cash.** The private wallet has no SOL, so the relayer pays the fee when you send mUSDC from it to any address. To receive, anyone can send mUSDC to its address.
 4. **Grow your tier.** Each loan paid back on time (every installment on time) raises the limit by half: Tier 1 at 25, Tier 2 at 37.5, Tier 3 at 56.25, Tier 4 at 84.38 and Tier 5 at 100 mUSDC. Miss a due time plus the grace period and anyone can mark the ID defaulted, for good.
 5. **Share my ID.** `/id/<address>` shows the ID's public record (tier, limit, on-time repayments, standing) and what it can never show. Partner apps read the same record as JSON from `/api/id/<address>`.
 
@@ -98,7 +99,7 @@ apps/web/                Next.js 16 app
 | Program size | 367,768 bytes |
 | Root history | ring buffer of 8 roots, so a proof survives up to 7 new registrations |
 | Client | `@solana/web3.js` v1 with hand-written fixed-size Borsh encoders, checked against the IDL |
-| Relayer | pays fees, plus rent only for a new ID, a new Plan, or the token account a loan pays into; refuses anything else |
+| Relayer | pays fees for Anuma instructions and for mUSDC sends signed by their owner, plus rent only for a new ID, a new Plan, or the token account a loan or send pays into; never moves its own tokens; refuses anything else |
 
 ## Integrate Anuma
 
@@ -130,8 +131,8 @@ On the build that is deployed, both print `4e428dfb1b212f7044bdb2dd889ad370d379b
 
 ## Verification
 
-- `pnpm check`: lint, 36 unit tests and the production build. The tests pin the browser proof encoding to bytes a Rust `groth16-solana` verifier accepted, compare every instruction's discriminator, account order and signer flags with the IDL (including the installment instructions), decode every account type, and cover the relayer's signing rules.
-- UI flow on production (devnet), 14 steps in Chrome with a burner wallet: one-button Anuma ID, Pay in 4 at a Solana Pay store found by its reference, paying one installment then the rest (tier 2), cash in 4 to a brand-new wallet (tier 3), the public ID page and its JSON, a refused second ID, a lender deposit through the relayer, and a missed installment marked as defaulted.
+- `pnpm check`: lint, 37 unit tests and the production build. The tests pin the browser proof encoding to bytes a Rust `groth16-solana` verifier accepted, compare every instruction's discriminator, account order and signer flags with the IDL (including the installment instructions), decode every account type, and cover the relayer's signing rules.
+- UI flow on production (devnet), 15 steps in Chrome with a burner wallet: one-button Anuma ID, Pay in 4 at a Solana Pay store found by its reference, paying one installment then the rest (tier 2), cash in 4 to a brand-new wallet (tier 3), a gasless send from the private wallet to a new wallet, the public ID page and its JSON, a refused second ID, a lender deposit through the relayer, and a missed installment marked as defaulted.
 - `pnpm --filter web e2e`: 24 checks of the core flow on a local validator with real proofs through the same relayer code the app uses.
 
 ## Run it locally
@@ -182,7 +183,8 @@ Bootstrap creates the mock USDC mint, initializes the program with the demo term
 - **One server key.** Admin, issuer, relayer and mock-USDC mint authority share one key. Production would split them, and root posting could move to an on-chain Poseidon tree.
 - **Relayer metadata.** The relayer sees IP addresses and timing. Production should accept relayed transactions over Tor or a mixnet, or let users pick any relayer.
 - **No interest yet, no lender withdrawal.** Lenders deposit into the pool; a merchant fee paid to lenders and withdrawals are the next steps. `repay` stays as a full-debt path and judges timeliness by the current due time.
-- **Private wallet spending.** The private wallet holds no SOL, and the relayer only pays for Anuma instructions, so cash should be sent straight to the wallet that will spend it.
+- **Sponsored sends.** The relayer pays the fee for any mUSDC send signed by its owner, and the rent of a new recipient account. That is fine on devnet; mainnet needs rate limits or a fee taken from the amount.
+- **Linking by money flow.** Sending cash from the private wallet to your main wallet, or repaying from it, links the two on chain. The app says so where you send.
 - **Devnet and mock USDC** only.
 
 ## Built during the hackathon
