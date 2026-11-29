@@ -71,6 +71,10 @@ test("relayer pays for the token account a borrow sends cash into, and no other"
   assert.match(checkRelayable(txOf(create(server, Keypair.generate().publicKey), borrow), server) ?? "", /borrow pays into/);
   assert.match(checkRelayable(txOf(create(server, target, server), borrow), server) ?? "", /borrow pays into/);
   assert.match(checkRelayable(txOf(createAssociatedTokenAccountInstruction(server, target, owner, mint), borrow), server) ?? "", /borrow pays into/);
+
+  const cashIn4 = borrowInInstallmentsIx({ payer: server, pseudonym, credit, merchantToken: target, amount: 4n, count: 4 });
+  assert.equal(checkRelayable(txOf(create(server, target), cashIn4), server), null);
+  assert.match(checkRelayable(txOf(create(server, Keypair.generate().publicKey), cashIn4), server) ?? "", /borrow pays into/);
 });
 
 test("relayer rejects other programs, a foreign fee payer and non-relayable instructions", () => {

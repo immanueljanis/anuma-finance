@@ -107,22 +107,25 @@ export async function syncRoot(conn: Connection): Promise<{ root: string; member
 
 const hexOf = (name: string) => Buffer.from(discriminator("global", name)).toString("hex");
 const RELAYABLE = new Set(["open_credit", "deposit", "borrow", "borrow_in_installments", "repay", "pay_installment", "mark_default"].map(hexOf));
-const BORROW = hexOf("borrow");
 
 /** Instructions whose first account is a rent payer the relayer may fill: a new line and a new Plan. */
 const RENT_AT_FIRST = new Set([hexOf("open_credit"), hexOf("borrow_in_installments")]);
 
-/** Position of the receiving token account in `borrowIx`. */
-const BORROW_TARGET = 4;
+/** Position of the receiving token account in each lending instruction: `borrowIx` and `borrowInInstallmentsIx`. */
+const BORROW_TARGET = new Map([
+  [hexOf("borrow"), 4],
+  [hexOf("borrow_in_installments"), 6],
+]);
 
 /** Instruction tag of the associated token program's CreateIdempotent. */
 const CREATE_IDEMPOTENT = 1;
 
 /**
- * True when `ix` creates the token account that a `borrow` in the same transaction pays into, with
- * the relayer only as rent payer. A loan can then reach a wallet that has never held mUSDC. The
- * program checks the account's mint in `borrow`, so an account for another mint fails simulation and
- * is never sent. Each such account needs a borrow, so a verified line, which bounds the rent spent.
+ * True when `ix` creates the token account that a `borrow` or `borrow_in_installments` in the same
+ * transaction pays into, with the relayer only as rent payer. A loan can then reach a wallet that has
+ * never held mUSDC. The program checks the account's mint when it lends, so an account for another
+ * mint fails simulation and is never sent. Each such account needs a loan, so a verified line, which
+ * bounds the rent spent.
  */
 function fundsBorrowTarget(ix: Transaction["instructions"][number], borrowTargets: PublicKey[], server: PublicKey) {
   if (ix.data.length !== 1 || ix.data[0] !== CREATE_IDEMPOTENT) return false;
@@ -142,8 +145,11 @@ export function checkRelayable(tx: Transaction, server: PublicKey): string | nul
   if (!tx.feePayer?.equals(server)) return "fee payer must be the relayer";
   if (tx.instructions.length === 0 || tx.instructions.length > 4) return "unexpected instruction count";
   const borrowTargets = tx.instructions
-    .filter((ix) => ix.programId.equals(PROGRAM_ID) && Buffer.from(ix.data.subarray(0, 8)).toString("hex") === BORROW)
-    .flatMap((ix) => (ix.keys[BORROW_TARGET] ? [ix.keys[BORROW_TARGET].pubkey] : []));
+    .filter((ix) => ix.programId.equals(PROGRAM_ID))
+    .flatMap((ix) => {
+      const at = BORROW_TARGET.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
+      return at !== undefined && ix.keys[at] ? [ix.keys[at].pubkey] : [];
+    });
   for (const ix of tx.instructions) {
     if (ix.programId.equals(ComputeBudgetProgram.programId)) continue;
     if (ix.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID)) {
