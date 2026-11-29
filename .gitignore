@@ -23,3 +23,6 @@ test-ledger
 *.md
 !README.md
 docs/
+
+# Demo video stays local
+submission-video/
