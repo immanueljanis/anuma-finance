@@ -9,7 +9,6 @@ Built for the Dev3pack Global Hackathon (Solana), 27 to 29 November 2026.
 | Live app (Solana devnet) | https://anuma-finance.vercel.app |
 | Program ID (devnet) | [`9k1zFVABWqqDQRJbfwQpucxWdbN7gJnTCbFFv5RL3nKd`](https://explorer.solana.com/address/9k1zFVABWqqDQRJbfwQpucxWdbN7gJnTCbFFv5RL3nKd?cluster=devnet) |
 | Program source | [`programs/anuma/src/lib.rs`](programs/anuma/src/lib.rs) |
-| Demo video script | [`docs/demo-script.md`](docs/demo-script.md) |
 
 ## The problem
 

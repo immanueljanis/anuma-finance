@@ -22,4 +22,4 @@ test-ledger
 
 *.md
 !README.md
-!docs/*.md
+docs/
