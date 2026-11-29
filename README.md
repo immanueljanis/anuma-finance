@@ -1,6 +1,6 @@
 # Anuma
 
-**Credit without your name, on Solana.** Verify once and get an **Anuma ID**: one anonymous, on-chain credit identity per verified person. Use it to **pay later** at any Solana Pay store or to **get cash**, in full or in **4 installments**, with no collateral and a flat 3% fee that goes to lenders. A zero-knowledge proof tells the program that a verified person holds the ID, never which person. One person gets one ID, and a default follows the person, not the wallet.
+**Credit without your name, on Solana.** Verify once and get an **Anuma ID**: one anonymous, on-chain credit identity per verified person. Use it to **pay later** at any Solana Pay store or to **get cash**, and pay it back over **1, 3, 6 or 12 months**, with no collateral. 1 and 3 months are free; 6 and 12 months pay 1.93% a month to lenders. A zero-knowledge proof tells the program that a verified person holds the ID, never which person. One person gets one ID, and a default follows the person, not the wallet.
 
 Built for the Dev3pack Global Hackathon (Solana), 27 to 29 November 2026.
 
@@ -27,7 +27,7 @@ Anuma gives lenders what collateral gave them (one account per real person, and 
 3. **Use your credit.** Both uses draw on the same ID and limit, one open loan at a time:
    - **Pay later** at any Solana Pay store: the lender pool pays the store in full, up front.
    - **Get cash** to your private wallet or to any address you choose.
-   - For either, **choose your plan**: pay back in full at the end of the term, or **in 4 installments**, one per term. Every loan carries a **flat 3% fee**, shown before you confirm and paid into the lender pool.
+   - For either, **choose how long to pay**: 1 month (one payment), or 3, 6 or 12 monthly installments. 1 and 3 months have **no fee**; 6 and 12 months pay **1.93% a month**, shown before you confirm and paid into the lender pool. On devnet one month is the 2-minute demo term.
    - **Move your cash.** The private wallet has no SOL, so the relayer pays the fee when you send mUSDC from it to any address. To receive, anyone can send mUSDC to its address.
 4. **Grow your tier.** Each loan paid back on time (every installment on time) raises the limit by half: Tier 1 at 25, Tier 2 at 37.5, Tier 3 at 56.25, Tier 4 at 84.38 and Tier 5 at 100 mUSDC. Miss a due time plus the grace period and anyone can mark the ID defaulted, for good.
 5. **Share my ID.** `/id/<address>` shows the ID's public record (tier, limit, on-time repayments, standing) and what it can never show. Partner apps read the same record as JSON from `/api/id/<address>`.
@@ -47,9 +47,9 @@ sequenceDiagram
     I->>P: relay (fee and rent payer only)
     P->>P: verify proof, init Credit PDA = nullifier
     M-->>U: solana:…?amount=18&spl-token=…&reference=…
-    U->>I: borrow_in_installments (vault → store, 4 installments)
+    U->>I: borrow_in_installments (vault → store, 6 monthly installments)
     M->>M: findReference + validateTransfer → paid
-    U->>I: pay_installment × 4 → limit grows a tier
+    U->>I: pay_installment × 6 → limit grows a tier
 ```
 
 ## Who can see what
@@ -69,13 +69,20 @@ sequenceDiagram
 - **Proofs are bound to the borrower.** The proof's message is the private wallet's public key, and the program recomputes `keccak256(pubkey) >> 8` on chain, so a copied proof cannot create an ID for anyone else.
 - **Exposure follows behavior.** IDs start at 25 mUSDC and only grow with on-time repayment, up to 100 mUSDC.
 
-## Pricing: a flat fee in this version
+## Pricing: by tenor
 
-Every loan, any plan, carries a flat fee of **3%** (`LOAN_FEE_BPS = 300` in the program). It is added to the debt when you borrow and paid back into the vault, so it is the lenders' yield; the plan picker shows the total before you confirm.
+| Tenor | Payments | Fee to lenders |
+| --- | --- | --- |
+| 1 month | one payment | none |
+| 3 months | 3 monthly installments | none |
+| 6 months | 6 monthly installments | 11.58% (1.93% a month) |
+| 12 months | 12 monthly installments | 23.16% (1.93% a month) |
 
-Why 3%: Anuma lends without collateral, credit bureau or collections, so we assume losses above those of identified pay-in-4 lenders (Affirm reports pay-in-4 losses under 1% of volume) and add a lender return. On a 6-week pay-in-4 schedule, 3% is about 26% APR, inside the 3% to 6% take that BNPL providers usually charge merchants.
+`loan_fee(amount, months)` in the program is zero up to `FREE_MONTHS = 3`, else `FEE_BPS_PER_MONTH = 193` times the months. The fee is added to the debt when you borrow and paid back into the vault, so it is the lenders' yield. `borrow_in_installments` accepts only 3, 6 or 12 (`INSTALLMENT_TENORS`); a 1-month loan is a plain `borrow`. The picker shows the monthly amount, the fee and the total before you confirm.
 
-Flat pricing is the scope of this version. Next: pricing by tier (a higher tier pays less, so your reputation lowers your rate without revealing your identity) and by tenor, and a merchant fee for pay later so buyers can pay 0%.
+Why this shape: short plans at 0% are what buyers expect from pay later. Longer plans keep the lenders' money at risk for longer, so they pay a monthly fee. One month is one loan term (`Config::loan_term_secs`), which is 2 minutes on the devnet demo so a full plan, a late payment and a default fit in a demo.
+
+Next: a store fee to fund the free plans (a store that accepts less than the invoice amount needs its own integration, because a standard Solana Pay check expects the full amount), and pricing by tier, so a higher tier pays less without revealing who you are.
 
 ## Works with any Solana Pay store
 
@@ -104,7 +111,7 @@ apps/web/                Next.js 16 app
 | On-chain verifier | `groth16-solana` 0.2 through the alt_bn128 syscalls |
 | `open_credit` cost | **107,675 compute units** (measured on a local validator) |
 | Browser proving | about 0.6 s (measured in Chrome) |
-| Program size | 368,456 bytes |
+| Program size | 368,184 bytes |
 | Root history | ring buffer of 8 roots, so a proof survives up to 7 new registrations |
 | Client | `@solana/web3.js` v1 with hand-written fixed-size Borsh encoders, checked against the IDL |
 | Relayer | pays fees for Anuma instructions and for mUSDC sends signed by their owner, plus rent only for a new ID, a new Plan, or the token account a loan or send pays into; never moves its own tokens; refuses anything else |
@@ -135,12 +142,12 @@ head -c $(stat -c%s $HOME/anuma-target/deploy/anuma.so) /tmp/anuma-chain.so | sh
 sha256sum $HOME/anuma-target/deploy/anuma.so
 ```
 
-On the build that is deployed, both print `bc1ffb39cdec4e0ff595550502f29d82252fad006850c97848fab5eab92150b5` (368,456 bytes). A plain `anchor build` is not guaranteed to be byte-identical on another machine; a Docker-based verified build (`solana-verify`) is not set up yet.
+On the build that is deployed, both print `aa36b8b8324ad98823a4d6b4b493a2c3edae8ccae726227bdabcce42aa8beb36` (368,184 bytes). A plain `anchor build` is not guaranteed to be byte-identical on another machine; a Docker-based verified build (`solana-verify`) is not set up yet.
 
 ## Verification
 
 - `pnpm check`: lint, 38 unit tests and the production build. The tests pin the browser proof encoding to bytes a Rust `groth16-solana` verifier accepted, compare every instruction's discriminator, account order and signer flags with the IDL (including the installment instructions), decode every account type, and cover the relayer's signing rules.
-- UI flow on production (devnet), 15 steps in Chrome with a burner wallet: one-button Anuma ID, Pay in 4 at a Solana Pay store found by its reference, paying one installment then the rest (tier 2), cash in 4 to a brand-new wallet (tier 3), a gasless send from the private wallet to a new wallet, the public ID page and its JSON, a refused second ID, a lender deposit through the relayer, and a missed installment marked as defaulted.
+- UI flow on production (devnet), 15 steps in Chrome with a burner wallet: one-button Anuma ID, a 6-month plan at a Solana Pay store found by its reference (with its 1.93% a month fee shown first), paying one installment then the rest (tier 2), cash over 12 months to a brand-new wallet, paid off in one transaction (tier 3), a gasless send from the private wallet to a new wallet, the public ID page and its JSON, a refused second ID, a lender deposit through the relayer, and a missed installment marked as defaulted.
 - `pnpm --filter web e2e`: 24 checks of the core flow on a local validator with real proofs through the same relayer code the app uses.
 
 ## Run it locally
@@ -180,9 +187,9 @@ Bootstrap creates the mock USDC mint, initializes the program with the demo term
 
 1. Open https://anuma-finance.vercel.app/app and connect a wallet (Phantom, Solflare, Backpack, or the in-browser burner wallet for a quick look).
 2. Type any 6 to 20 character ID number and press **Get my Anuma ID**. No SOL needed.
-3. Open `/merchant` in another tab, create an invoice, paste its link under **Pay later**, keep **Pay in 4** and pay. The store tab turns to Paid.
+3. Open `/merchant` in another tab, create an invoice, paste its link under **Pay later**, pick **3 months** (free) or 6 or 12 months, and pay. The store tab turns to Paid.
 4. Pay one installment, then **Pay off the rest**: the ID moves to Tier 2. On devnet, test mUSDC is added to the private wallet for you.
-5. Under **Get cash**, take cash to any address and pay it back in 4. Then press **Share my ID** to see the public record.
+5. Under **Get cash**, take cash to any address and pick how many months to pay it back. Then press **Share my ID** to see the public record.
 6. Under **Safety checks**, try a second Anuma ID from a new wallet: the program refuses it. Let an installment pass its due time and grace to see a permanent default.
 
 ## Honest limits of this demo
@@ -190,7 +197,7 @@ Bootstrap creates the mock USDC mint, initializes the program with the demo term
 - **Demo issuer.** Any ID number of 6 to 20 letters or digits passes. A production issuer would verify the document with a licensed identity provider before co-signing, and key the person by issuing country, document type and number.
 - **One server key.** Admin, issuer, relayer and mock-USDC mint authority share one key. Production would split them, and root posting could move to an on-chain Poseidon tree.
 - **Relayer metadata.** The relayer sees IP addresses and timing. Production should accept relayed transactions over Tor or a mixnet, or let users pick any relayer.
-- **Flat fee, no lender withdrawal yet.** Lenders earn the flat 3% fee on every loan; risk-based pricing and withdrawals are next steps. A flat fee on a one-term loan means a higher APR than on pay in 4. `repay` stays as a full-debt path and judges timeliness by the current due time.
+- **Free plans earn lenders nothing yet, and no lender withdrawal.** Lenders earn only on 6 and 12 month loans; a store fee for the free plans, risk-based pricing and withdrawals are next steps. `repay` stays as a full-debt path and judges timeliness by the current due time.
 - **Sponsored sends.** The relayer pays the fee for any mUSDC send signed by its owner, and the rent of a new recipient account. That is fine on devnet; mainnet needs rate limits or a fee taken from the amount.
 - **Linking by money flow.** Sending cash from the private wallet to your main wallet, or repaying from it, links the two on chain. The app says so where you send.
 - **Devnet and mock USDC** only.
